@@ -1,0 +1,12 @@
+LIBRARY TrueOrdnance
+EXPORTS
+    TrueOrdnance_Init
+    TrueOrdnance_Shutdown
+    TrueOrdnance_Reload
+    TrueOrdnance_ClearCache
+    TrueOrdnance_ListLuaConfigs
+    TrueOrdnance_GetStatus
+    luaopen_TrueOrdnance
+    lua_TrueOrdnance_Reload
+    lua_TrueOrdnance_ClearCache
+    lua_TrueOrdnance_ListLuaConfigs

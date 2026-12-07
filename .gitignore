@@ -1,0 +1,19 @@
+# Build & staged outputs
+build/
+dist/
+.vs/
+*.obj
+*.pdb
+*.exp
+*.lib
+*.dll
+*.log
+*.exe
+*.bin
+*.zip
+*.user
+
+# Runtime-generated TrueOrdnance files
+TrueOrdnance_lua_bridge.ini
+TrueOrdnance_lua_manifest.txt
+TrueOrdnance_cache.ini
