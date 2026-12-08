@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ac7_offsets.h"
+
 // Loadout Sync subsystem (11 hooks, gated by [Modules] EnableLoadoutSync):
 //   - Non-destructive shadow FPlayerPlaneDataTable overrides (per-skin SPW & ammo rules)
 //   - Event-driven hangar pawn discovery on AHangarManager::SpawnLoadedPlayerPlane
@@ -19,5 +21,6 @@ void OnConfigReloadedLocked();
 void ClearCacheLocked();
 
 int  WriteLuaManifest();
+ac7::i32 GetActiveSkinNo(ac7::i32 planeId);
 
 } // namespace loadout_sync

@@ -35,6 +35,7 @@ cfg::PwdtIndex    g_PwdtIndex;
 hook::TrampolinePool g_Pool;
 
 FnGetLocMgr                g_FnGetLocMgr           = nullptr;
+FnFindLocString            g_FnFindLocString       = nullptr;
 FnGetPlaneSkinRows         g_FnGetPlaneSkinRows    = nullptr;
 FnWeaponStrToId            g_FnWeaponStrToId       = nullptr;
 FnGetPlaneSpWeaponID       g_FnGetPlaneSpWeaponID  = nullptr;
@@ -225,6 +226,7 @@ bool CheckLegacyDllConflictLocked() {
 
 void BindNativeHelpers(std::uint8_t* base) {
     g_FnGetLocMgr           = reinterpret_cast<FnGetLocMgr>(base + rva::GetLocalizedTextManager);
+    g_FnFindLocString       = reinterpret_cast<FnFindLocString>(base + rva::LocalizedTextManager_FindString);
     g_FnGetPlaneSkinRows    = reinterpret_cast<FnGetPlaneSkinRows>(base + rva::GetPlaneSkinRows);
     g_FnWeaponStrToId       = reinterpret_cast<FnWeaponStrToId>(base + rva::WeaponStringIDToWeaponID);
     g_FnGetPlaneSpWeaponID  = reinterpret_cast<FnGetPlaneSpWeaponID>(base + rva::GetPlaneSpWeaponID);
@@ -390,11 +392,12 @@ void LoadAllConfigsLocked() {
         g_Store.Rules.size(), luaRules, iniRules, iniFiles,
         g_Store.ManualAliases.size());
     LogLine(false,
-        "WeaponIdentity cfg: seedDur=%d fixOob=%d restoreSpecial=%d syncToasts=%d | donorOverrides=%zu hudOnly=%zu fullId=%zu invalidDonors=%d",
+        "WeaponIdentity cfg: seedDur=%d fixOob=%d restoreSpecial=%d syncToasts=%d syncVanillaHud=%d | donorOverrides=%zu hudOnly=%zu fullId=%zu invalidDonors=%d",
         s.SeedHangarPartsFromDurability ? 1 : 0,
         s.FixHangarPartsOob ? 1 : 0,
         s.RestoreSpecialDonorCdoAfterInit ? 1 : 0,
         s.SyncHudWeaponToasts ? 1 : 0,
+        s.SyncVanillaHudNames,
         g_Store.DonorPartsOverrides.size(),
         g_Store.HudOnlyWeapons.size(),
         g_Store.ForceFullIdentityWeapons.size(),
@@ -465,6 +468,27 @@ std::string LookupWeaponStringIdLowerLocked(i32 weaponId) {
     auto it = g_PwdtIndex.IdToString.find(weaponId);
     if (it != g_PwdtIndex.IdToString.end()) {
         return it->second;
+    }
+    return {};
+}
+
+std::string LookupPlaneStringIdLowerLocked(i32 planeId) {
+    if (planeId < 0 || !g_GameDataManagerPtr || !*g_GameDataManagerPtr) {
+        return {};
+    }
+    const FPlayerPlaneMap& map = (*g_GameDataManagerPtr)->PlayerPlaneMap;
+    if (!map.Data || map.ArrayNum <= 0) {
+        return {};
+    }
+    for (i32 i = 0; i < map.ArrayNum; ++i) {
+        if (!map.AllocationFlags.IsAllocated(i) || map.Data[i].Key != planeId) {
+            continue;
+        }
+        const FPlayerPlaneDataTable* row = map.Data[i].Value;
+        if (row && row->PlaneStringID.Data && row->PlaneStringID.ArrayNum > 0) {
+            return cfg::WideToLowerAscii(row->PlaneStringID.Data, row->PlaneStringID.ArrayNum);
+        }
+        break;
     }
     return {};
 }

@@ -722,6 +722,137 @@ inline std::string ResolveAuxWeaponSlotToken(
     return {};
 }
 
+inline int ParseSyncVanillaHudMode(const std::string& raw, int fallback) {
+    const std::string l = ToLowerAscii(Trim(raw));
+    if (l == "0" || l == "false" || l == "off" || l == "no") {
+        return 0;
+    }
+    if (l == "1" || l == "true" || l == "on" || l == "yes" || l == "explicit" || l == "alias") {
+        return 1;
+    }
+    if (l == "2" || l == "auto" || l == "all") {
+        return 2;
+    }
+    return fallback;
+}
+
+// Returns true when `rawClassName` uses a standard stock vanilla prefix matching `donorStrLower`
+// (e.g. `plwp_lacm_a0` for `lacm`, `plwp_ecmp_x1` for `ecm`, `plwp_weaponuav` for `uav`).
+// Used by SyncVanillaHudNames = 2 so unedited whole-plane vanilla swap mods are not mislabeled.
+inline bool IsStockVanillaBlueprintName(const std::string& rawClassName, const std::string& donorStrLower) {
+    const std::string norm = NormalizeClassShortName(rawClassName);
+    if (norm.empty() || donorStrLower.empty()) {
+        return false;
+    }
+    auto hasPrefix = [&](const std::string& tok) -> bool {
+        const std::string p = "plwp_" + tok;
+        return norm == p || (norm.size() > p.size() && norm.compare(0, p.size(), p) == 0 && norm[p.size()] == '_');
+    };
+    if (hasPrefix(donorStrLower)) {
+        return true;
+    }
+    if (donorStrLower == "ecm" && hasPrefix("ecmp")) {
+        return true;
+    }
+    if (donorStrLower == "uav" && hasPrefix("weaponuav")) {
+        return true;
+    }
+    if (donorStrLower == "mg" && hasPrefix("gun")) {
+        return true;
+    }
+    return false;
+}
+
+// Resolves a HUD-only display token override for UWeaponActivator::CachedWeaponNames[0..2] (+0x430)
+// without altering Blueprint CDO WeaponIDs, stats, or firing behavior.
+//   mode == 0 : disabled.
+//   mode == 1 : explicit triggers only (INI/Lua config rule override or [Aliases] / aliases_manual.lua).
+//   mode == 2 : explicit triggers + automatic non-stock addon PPDT vanilla mismatch (SPW slot only).
+// Always skips `tgtp` (WeaponID >= 100) and custom SPW targets 35..99 (already synced on CDO).
+inline std::string ResolveHudNameOverrideToken(
+    int mode,
+    const std::string& rawClassName,
+    i32 cdoWeaponId,
+    const std::string& explicitRuleTokenLower,
+    i32 effectiveDtWeaponId,
+    bool isSpwSlot,
+    const std::unordered_map<std::string, std::string>& manualAliases,
+    const PwdtIndex& pwdt,
+    const char** outSource = nullptr)
+{
+    auto ret = [&](const std::string& val, const char* src) {
+        if (outSource) {
+            *outSource = src;
+        }
+        return val;
+    };
+
+    if (mode <= 0) {
+        return ret({}, "off");
+    }
+
+    // Custom SPW targets (35..99) are already handled by CDO sync inside WeaponActivator_Initialize.
+    if (isSpwSlot
+        && effectiveDtWeaponId >= ac7::kMinCustomWeaponID
+        && effectiveDtWeaponId <= ac7::kMaxCustomWeaponID) {
+        return ret({}, "custom_cdo_handled");
+    }
+
+    auto acceptExplicitToken = [&](const std::string& tok) -> bool {
+        if (tok.empty()) {
+            return false;
+        }
+        auto it = pwdt.StringToId.find(tok);
+        if (it == pwdt.StringToId.end()) {
+            return false;
+        }
+        const i32 targetWid = it->second;
+        const i32 maxAllowed = isSpwSlot ? (ac7::kMinCustomWeaponID - 1) : ac7::kMaxCustomWeaponID;
+        if (targetWid < 0 || targetWid > maxAllowed) {
+            return false;
+        }
+        return cdoWeaponId < 0 || targetWid != cdoWeaponId;
+    };
+
+    if (!explicitRuleTokenLower.empty()) {
+        if (acceptExplicitToken(explicitRuleTokenLower)) {
+            return ret(explicitRuleTokenLower, "rule");
+        }
+        auto rit = pwdt.StringToId.find(explicitRuleTokenLower);
+        if (rit != pwdt.StringToId.end() && cdoWeaponId >= 0 && rit->second == cdoWeaponId) {
+            return ret({}, "rule_matches_cdo");
+        }
+    }
+
+    const std::string norm = NormalizeClassShortName(rawClassName);
+    if (!norm.empty()) {
+        const std::string alias = MatchLongestPrefixKey(norm, manualAliases, true);
+        if (acceptExplicitToken(alias)) {
+            return ret(alias, "alias");
+        }
+    }
+
+    if (isSpwSlot && mode >= 2
+        && effectiveDtWeaponId >= 0
+        && effectiveDtWeaponId < ac7::kMinCustomWeaponID
+        && cdoWeaponId >= 0
+        && effectiveDtWeaponId != cdoWeaponId) {
+        auto dit = pwdt.IdToString.find(effectiveDtWeaponId);
+        if (dit != pwdt.IdToString.end() && !dit->second.empty()) {
+            std::string donorStr;
+            auto cit = pwdt.IdToString.find(cdoWeaponId);
+            if (cit != pwdt.IdToString.end()) {
+                donorStr = cit->second;
+            }
+            if (!IsStockVanillaBlueprintName(norm, donorStr)) {
+                return ret(dit->second, "auto_ppdt");
+            }
+        }
+    }
+
+    return ret({}, "none");
+}
+
 struct Settings {
     // [Modules] (startup-gated: skips hooking disabled subsystem entirely; restart AC7 to change).
     bool EnableLoadoutSync               = true;
@@ -747,6 +878,7 @@ struct Settings {
     bool FixHangarPartsOob               = true;
     bool RestoreSpecialDonorCdoAfterInit = true;
     bool SyncHudWeaponToasts             = true;
+    int  SyncVanillaHudNames             = 1;    // 0=off, 1=explicit alias/rule only, 2=explicit + auto non-stock PPDT
 };
 
 struct ConfigStore {
@@ -860,6 +992,8 @@ struct ConfigStore {
                     SettingsData.RestoreSpecialDonorCdoAfterInit = ParseBoolValue(val, SettingsData.RestoreSpecialDonorCdoAfterInit);
                 } else if (key == "synchudweapontoasts") {
                     SettingsData.SyncHudWeaponToasts = ParseBoolValue(val, SettingsData.SyncHudWeaponToasts);
+                } else if (key == "syncvanillahudnames") {
+                    SettingsData.SyncVanillaHudNames = ParseSyncVanillaHudMode(val, SettingsData.SyncVanillaHudNames);
                 }
             } else if (section == "aliases") {
                 const std::string vLower = ToLowerAscii(val);
@@ -1223,6 +1357,54 @@ struct ConfigStore {
             }
             if (outMainId.empty() && SettingsData.SyncMainWeaponLabel && !aux->MainId.empty()) {
                 outMainId = aux->MainId;
+            }
+        }
+    }
+
+    // Evaluates ONLY explicit user INI/Lua config rule weapon ID overrides (never auto-discovered cache).
+    void EvaluateExplicitRuleWeaponIds(
+        i32 planeId,
+        const std::string& planeStringLower,
+        i32 skinNo,
+        std::string outSpw[3],
+        std::string& outGun,
+        std::string& outMain) const
+    {
+        outSpw[0].clear();
+        outSpw[1].clear();
+        outSpw[2].clear();
+        outGun.clear();
+        outMain.clear();
+
+        auto matchesPlane = [&](const LoadoutRule& r) -> bool {
+            if (r.PlaneID >= 0 && r.PlaneID == planeId) {
+                return true;
+            }
+            if (r.PlaneID < 0 && !r.PlaneStringID.empty() && !planeStringLower.empty()
+                && r.PlaneStringID == planeStringLower) {
+                return true;
+            }
+            return false;
+        };
+
+        auto apply = [&](const LoadoutRule& r) {
+            for (int i = 0; i < 3; ++i) {
+                if (r.HasSpwId[i]) { outSpw[i] = r.SpwId[i]; }
+            }
+            if (r.HasGunId)  { outGun  = r.GunId; }
+            if (r.HasMainId) { outMain = r.MainId; }
+        };
+
+        for (const LoadoutRule& r : Rules) {
+            if (r.AllSkins && matchesPlane(r)) {
+                apply(r);
+            }
+        }
+        if (skinNo >= 0) {
+            for (const LoadoutRule& r : Rules) {
+                if (!r.AllSkins && r.SkinNos.count(skinNo) != 0 && matchesPlane(r)) {
+                    apply(r);
+                }
             }
         }
     }

@@ -914,4 +914,8 @@ int WriteLuaManifest() {
     return count;
 }
 
+ac7::i32 GetActiveSkinNo(ac7::i32 planeId) {
+    return GetActiveSkinNoForPlane(planeId);
+}
+
 } // namespace loadout_sync

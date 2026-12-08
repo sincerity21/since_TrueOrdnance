@@ -1,4 +1,5 @@
 #include "weapon_identity.h"
+#include "loadout_sync.h"
 #include "runtime.h"
 
 #include <cstring>
@@ -165,10 +166,134 @@ void Detour_UHUDMessageWidget_ShowMessage(UHUDMessageWidget* self, u8 msgId, FSt
     }
 }
 
+void SyncCachedHudWeaponNames(
+    UWeaponActivator* self,
+    APlayerPlane* ownerPlane,
+    i32 selectedSpWeaponIndex,
+    i32 effectiveSpwDtWid,
+    bool forcedSpwActive)
+{
+    if (!self || !ownerPlane || !rt::g_FnGetLocMgr || !rt::g_FnFindLocString || !rt::g_FnFStringCopy) {
+        return;
+    }
+    const int mode = rt::g_Store.SettingsData.SyncVanillaHudNames;
+    if (mode <= 0 || !self->CachedWeaponNames.Data || self->CachedWeaponNames.ArrayNum <= 0) {
+        return;
+    }
+
+    const i32 planeId = ownerPlane->PlaneID;
+    const i32 activeSkinNo = rt::g_ActiveLoadoutSync ? loadout_sync::GetActiveSkinNo(planeId) : -1;
+    const bool spwForced = forcedSpwActive || (self->bUsingForcedMissionSpWeapon != 0);
+
+    UClassBase* slotClasses[3] = {
+        self->MachineGunClass,
+        self->MainWeaponClass,
+        (!spwForced && selectedSpWeaponIndex >= 0 && selectedSpWeaponIndex <= 2)
+            ? GetSlotWeaponClass(self, selectedSpWeaponIndex)
+            : nullptr
+    };
+
+    std::string classNames[3];
+    i32 cdoWids[3] = { -1, -1, -1 };
+    for (int i = 0; i < 3; ++i) {
+        if (i >= self->CachedWeaponNames.ArrayNum || !slotClasses[i]) {
+            continue;
+        }
+        classNames[i] = rt::ReadObjectNameLower(&slotClasses[i]->Base);
+        AWeaponBase* cdo = GetOrCreateWeaponCdo(slotClasses[i]);
+        if (cdo) {
+            cdoWids[i] = static_cast<i32>(cdo->WeaponID);
+        }
+    }
+
+    std::string targets[3];
+    const char* sources[3] = { nullptr, nullptr, nullptr };
+    {
+        ::EnterCriticalSection(&rt::g_Lock);
+        rt::EnsurePwdtIndexLocked(false);
+        const std::string planeStrLower = rt::LookupPlaneStringIdLowerLocked(planeId);
+
+        std::string ruleSpw[3], ruleGun, ruleMain;
+        rt::g_Store.EvaluateExplicitRuleWeaponIds(planeId, planeStrLower, activeSkinNo, ruleSpw, ruleGun, ruleMain);
+
+        const std::string ruleForHud[3] = {
+            ruleGun,
+            ruleMain,
+            (selectedSpWeaponIndex >= 0 && selectedSpWeaponIndex <= 2) ? ruleSpw[selectedSpWeaponIndex] : std::string()
+        };
+
+        for (int i = 0; i < 3; ++i) {
+            if (i >= self->CachedWeaponNames.ArrayNum || !slotClasses[i]) {
+                continue;
+            }
+            const bool isSpw = (i == 2);
+            targets[i] = cfg::ResolveHudNameOverrideToken(
+                mode,
+                classNames[i],
+                cdoWids[i],
+                ruleForHud[i],
+                isSpw ? effectiveSpwDtWid : -1,
+                isSpw,
+                rt::g_Store.ManualAliases,
+                rt::g_PwdtIndex,
+                &sources[i]);
+        }
+        ::LeaveCriticalSection(&rt::g_Lock);
+    }
+
+    void* locMgr = nullptr;
+    static const char* const kSlotLabels[3] = { "GUN", "MSL", "SPW" };
+    for (int i = 0; i < 3; ++i) {
+        if (targets[i].empty() || i >= self->CachedWeaponNames.ArrayNum) {
+            continue;
+        }
+        if (!locMgr) {
+            locMgr = rt::g_FnGetLocMgr();
+            if (!locMgr) {
+                return;
+            }
+        }
+        std::wstring keyBuf = L"WeaponShort_Name_" + cfg::AsciiToWide(targets[i]);
+        FString keyFs{};
+        keyFs.Data     = &keyBuf[0];
+        keyFs.ArrayNum = static_cast<i32>(keyBuf.size()) + 1;
+        keyFs.ArrayMax = keyFs.ArrayNum;
+
+        bool found = false;
+        const FString* locRes = rt::g_FnFindLocString(locMgr, 0, &keyFs, &found);
+        if (!found || !locRes || !locRes->Data || locRes->ArrayNum <= 1) {
+            continue;
+        }
+        const std::wstring newText = rt::ReadFStringWide(*locRes);
+        if (newText.empty() || newText == L"(DUMMY)") {
+            continue;
+        }
+        const std::wstring oldText = rt::ReadFStringWide(self->CachedWeaponNames.Data[i]);
+        if (newText == oldText) {
+            continue;
+        }
+
+        rt::g_FnFStringCopy(&self->CachedWeaponNames.Data[i], locRes);
+
+        const std::string oldUtf8 = rt::WidePathToUtf8(oldText);
+        const std::string newUtf8 = rt::WidePathToUtf8(newText);
+        ::EnterCriticalSection(&rt::g_Lock);
+        rt::LogLine(false, "HUD name sync: plane=%d slot=%s (%s) '%s' -> '%s' (tok=%s via %s)",
+            planeId, kSlotLabels[i],
+            classNames[i].empty() ? "?" : classNames[i].c_str(),
+            oldUtf8.c_str(), newUtf8.c_str(),
+            targets[i].c_str(), sources[i] ? sources[i] : "?");
+        ::LeaveCriticalSection(&rt::g_Lock);
+    }
+}
+
 void Detour_UWeaponActivator_Initialize(UWeaponActivator* self, i32 selectedSpWeaponIndex) {
     AWeaponBase* touchedCdo = nullptr;
     u8 restoreWeaponId = kWeaponID_None;
     bool bRestoreAfterInit = false;
+    APlayerPlane* localPlayerPlane = nullptr;
+    bool forcedSpwActive = false;
+    i32 effectiveSpwDtWid = -1;
 
     if (self && self->OwnerPrivate && selectedSpWeaponIndex >= 0 && selectedSpWeaponIndex <= 2
         && rt::g_FnPlayerPlaneClass && rt::g_FnGetPlaneSpWeaponID) {
@@ -178,13 +303,18 @@ void Detour_UWeaponActivator_Initialize(UWeaponActivator* self, i32 selectedSpWe
             const bool isPlayer = reinterpret_cast<IsPlayerControlledFn>(
                 ownerPlane->Base.VTable[0x6A0 / sizeof(void*)])(ownerPlane);
 
-            if (isPlayer && !IsForcedMissionSpWeaponActive(ownerPlane)) {
+            if (isPlayer) {
+                localPlayerPlane = ownerPlane;
+                forcedSpwActive = IsForcedMissionSpWeaponActive(ownerPlane);
+            }
+            if (isPlayer && !forcedSpwActive) {
                 UClassBase* spwClass = GetSlotWeaponClass(self, selectedSpWeaponIndex);
                 AWeaponBase* cdo = GetOrCreateWeaponCdo(spwClass);
                 if (spwClass && cdo) {
                     // Calls through LoadoutSync's GetPlaneSpWeaponID detour when EnableLoadoutSync=1,
                     // or stock 0x004F7D40 when EnableLoadoutSync=0 (always invoked outside rt::g_Lock).
                     const i32 dtWeaponId = rt::g_FnGetPlaneSpWeaponID(ownerPlane->PlaneID, selectedSpWeaponIndex);
+                    effectiveSpwDtWid = dtWeaponId;
 
                     ::EnterCriticalSection(&rt::g_Lock);
                     TrySeedPartsTableLocked("WeaponActivator_Initialize");
@@ -252,6 +382,10 @@ void Detour_UWeaponActivator_Initialize(UWeaponActivator* self, i32 selectedSpWe
         rt::LogLine(true, "Restored CDO=%p WeaponID back to donor=%u after init (HUD & CachedParameters kept custom).",
             static_cast<void*>(touchedCdo), static_cast<unsigned>(restoreWeaponId));
         ::LeaveCriticalSection(&rt::g_Lock);
+    }
+
+    if (localPlayerPlane) {
+        SyncCachedHudWeaponNames(self, localPlayerPlane, selectedSpWeaponIndex, effectiveSpwDtWid, forcedSpwActive);
     }
 }
 

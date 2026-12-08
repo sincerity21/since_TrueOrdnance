@@ -18,6 +18,7 @@ namespace rt {
 using namespace ac7;
 
 using FnGetLocMgr           = void* (*)(void);
+using FnFindLocString       = const FString* (*)(void* locMgr, i32 tableIndex, const FString* key, bool* outFound);
 using FnGetPlaneSkinRows    = TArray<const FSkinDataTable*>* (*)(TArray<const FSkinDataTable*>* outArr, i32 planeId);
 using FnWeaponStrToId       = i32 (*)(const FString* weaponStr);
 using FnGetPlaneSpWeaponID  = i32 (*)(i32 planeId, i32 spWeaponSlot);
@@ -54,6 +55,7 @@ extern hook::TrampolinePool g_Pool;
 
 // Shared native helpers initialized once after PE verification.
 extern FnGetLocMgr                g_FnGetLocMgr;
+extern FnFindLocString            g_FnFindLocString;
 extern FnGetPlaneSkinRows         g_FnGetPlaneSkinRows;
 extern FnWeaponStrToId            g_FnWeaponStrToId;
 extern FnGetPlaneSpWeaponID       g_FnGetPlaneSpWeaponID;
@@ -90,5 +92,6 @@ void SaveDiskCacheLocked();
 
 void EnsurePwdtIndexLocked(bool forceRebuild = false);
 std::string LookupWeaponStringIdLowerLocked(i32 weaponId);
+std::string LookupPlaneStringIdLowerLocked(i32 planeId);
 
 } // namespace rt

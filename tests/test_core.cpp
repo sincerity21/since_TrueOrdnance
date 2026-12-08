@@ -468,6 +468,143 @@ void TestWeaponIdentityAndToasts() {
     CHECK(!cfg::TryRewriteHudWeaponToast(ac7::kHudMsg_MslReloading, L"MSL RELOADING", L"MSL", rw));
     CHECK(!cfg::TryRewriteHudWeaponToast(0x2Cu, L"WEAPON2 QAAM", L"MSTM", rw));
 
+    // SyncVanillaHudNames mode parsing.
+    CHECK(cfg::ParseSyncVanillaHudMode("0", 1) == 0);
+    CHECK(cfg::ParseSyncVanillaHudMode("false", 1) == 0);
+    CHECK(cfg::ParseSyncVanillaHudMode("OFF", 2) == 0);
+    CHECK(cfg::ParseSyncVanillaHudMode("no", 1) == 0);
+    CHECK(cfg::ParseSyncVanillaHudMode("1", 0) == 1);
+    CHECK(cfg::ParseSyncVanillaHudMode("true", 0) == 1);
+    CHECK(cfg::ParseSyncVanillaHudMode("on", 0) == 1);
+    CHECK(cfg::ParseSyncVanillaHudMode("yes", 0) == 1);
+    CHECK(cfg::ParseSyncVanillaHudMode("explicit", 0) == 1);
+    CHECK(cfg::ParseSyncVanillaHudMode("ALIAS", 0) == 1);
+    CHECK(cfg::ParseSyncVanillaHudMode("2", 1) == 2);
+    CHECK(cfg::ParseSyncVanillaHudMode("auto", 1) == 2);
+    CHECK(cfg::ParseSyncVanillaHudMode("ALL", 1) == 2);
+    CHECK(cfg::ParseSyncVanillaHudMode("bogus", 1) == 1);
+    CHECK(cfg::ParseSyncVanillaHudMode("", 2) == 2);
+
+    // Stock vanilla blueprint prefix detection (protects whole-plane vanilla swap mods in mode 2).
+    CHECK(cfg::IsStockVanillaBlueprintName("plwp_lacm_a0_C", "lacm"));
+    CHECK(cfg::IsStockVanillaBlueprintName("plwp_lacm", "lacm"));
+    CHECK(cfg::IsStockVanillaBlueprintName("plwp_ecmp_x1_C", "ecm"));
+    CHECK(cfg::IsStockVanillaBlueprintName("plwp_weaponuav_C", "uav"));
+    CHECK(cfg::IsStockVanillaBlueprintName("plwp_gun_x0_C", "mg"));
+    CHECK(!cfg::IsStockVanillaBlueprintName("plwp_gplsl_crvs_C", "mgp"));
+    CHECK(!cfg::IsStockVanillaBlueprintName("plwp_lrasm_C", "hvaa"));
+    CHECK(!cfg::IsStockVanillaBlueprintName("plwp_lacmx_a0", "lacm"));
+    CHECK(!cfg::IsStockVanillaBlueprintName("", "mgp"));
+    CHECK(!cfg::IsStockVanillaBlueprintName("plwp_mgp_a0", ""));
+
+    // ResolveHudNameOverrideToken (modes 0 / 1 / 2, SPW and GUN/MSL).
+    cfg::PwdtIndex hudPwdt;
+    auto addWpn = [&](ac7::i32 id, const char* s) {
+        hudPwdt.IdToString[id] = s;
+        hudPwdt.StringToId[s] = id;
+    };
+    addWpn(0,   "mg");
+    addWpn(1,   "msl");
+    addWpn(14,  "lacm");
+    addWpn(17,  "mgp");
+    addWpn(22,  "plsl");
+    addWpn(25,  "tls");
+    addWpn(28,  "xsdb");
+    addWpn(31,  "ecm");
+    addWpn(32,  "pgun");
+    addWpn(54,  "hgp");
+    addWpn(100, "tgtp");
+
+    std::unordered_map<std::string, std::string> hudAliases;
+    hudAliases["plwp_gplsl_crvs"] = "plsl";
+    hudAliases["plwp_tgtp_pod"]   = "tgtp";
+    hudAliases["plwp_custom_gun"] = "hgp";
+    hudAliases["plwp_same_plsl"]  = "plsl";
+    const std::unordered_map<std::string, std::string> noAliases;
+
+    const char* src = nullptr;
+    // Mode 0: disabled.
+    CHECK(cfg::ResolveHudNameOverrideToken(0, "plwp_gplsl_crvs_C", 17, "tls", 22, true, hudAliases, hudPwdt, &src).empty()
+        && std::strcmp(src, "off") == 0);
+    // Mode 1: alias triggers crvs plwp_gplsl_crvs (mgp=17 -> plsl=22).
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_gplsl_crvs_C", 17, "", 22, true, hudAliases, hudPwdt, &src) == "plsl"
+        && std::strcmp(src, "alias") == 0);
+    // Mode 1: explicit rule beats alias.
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_gplsl_crvs_C", 17, "tls", 22, true, hudAliases, hudPwdt, &src) == "tls"
+        && std::strcmp(src, "rule") == 0);
+    // Mode 1 & 2: explicit rule matching CDO WeaponID suppresses alias and auto_ppdt.
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_gplsl_crvs_C", 17, "mgp", 22, true, hudAliases, hudPwdt, &src).empty()
+        && std::strcmp(src, "rule_matches_cdo") == 0);
+    CHECK(cfg::ResolveHudNameOverrideToken(2, "plwp_gplsl_crvs_C", 17, "mgp", 22, true, noAliases, hudPwdt, &src).empty()
+        && std::strcmp(src, "rule_matches_cdo") == 0);
+    // Mode 1: ignores unaliased PPDT mismatch.
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_gplsl_crvs_C", 17, "", 22, true, noAliases, hudPwdt, &src).empty()
+        && std::strcmp(src, "none") == 0);
+    // Skips tgtp (wid=100) even when aliased or in explicit rule.
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_tgtp_pod_C", 17, "", 100, true, hudAliases, hudPwdt, &src).empty());
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_gplsl_crvs_C", 17, "tgtp", 100, true, noAliases, hudPwdt, &src).empty());
+    // Skips same-WID alias (no-op).
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_same_plsl_C", 22, "", 22, true, hudAliases, hudPwdt, &src).empty());
+    // Skips custom SPW (35..99) handled by CDO sync.
+    CHECK(cfg::ResolveHudNameOverrideToken(2, "plwp_gplsl_crvs_C", 17, "", 54, true, hudAliases, hudPwdt, &src).empty()
+        && std::strcmp(src, "custom_cdo_handled") == 0);
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_custom_gun_C", 17, "", 17, true, hudAliases, hudPwdt, &src).empty());
+    // Mode 2: auto-resolves non-stock addon PPDT vanilla mismatch, skips stock prefixes and tgtp.
+    CHECK(cfg::ResolveHudNameOverrideToken(2, "plwp_gplsl_crvs_C", 17, "", 22, true, noAliases, hudPwdt, &src) == "plsl"
+        && std::strcmp(src, "auto_ppdt") == 0);
+    CHECK(cfg::ResolveHudNameOverrideToken(2, "plwp_lacm_a0_C", 14, "", 28, true, noAliases, hudPwdt, &src).empty()
+        && std::strcmp(src, "none") == 0);
+    CHECK(cfg::ResolveHudNameOverrideToken(2, "plwp_ecmp_x1_C", 31, "", 22, true, noAliases, hudPwdt, &src).empty()
+        && std::strcmp(src, "none") == 0);
+    CHECK(cfg::ResolveHudNameOverrideToken(2, "plwp_tgtp_pod_C", 17, "", 100, true, noAliases, hudPwdt, &src).empty());
+    // GUN / MSL slots: explicit alias & rule support both vanilla and custom 35..99, skip tgtp, no auto_ppdt.
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_custom_gun_C", 0, "", -1, false, hudAliases, hudPwdt, &src) == "hgp"
+        && std::strcmp(src, "alias") == 0);
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_gun_a0_C", 0, "pgun", -1, false, noAliases, hudPwdt, &src) == "pgun"
+        && std::strcmp(src, "rule") == 0);
+    CHECK(cfg::ResolveHudNameOverrideToken(1, "plwp_gun_a0_C", 0, "tgtp", -1, false, noAliases, hudPwdt, &src).empty());
+    CHECK(cfg::ResolveHudNameOverrideToken(2, "plwp_gplsl_crvs_C", 0, "", 22, false, noAliases, hudPwdt, &src).empty());
+
+    // EvaluateExplicitRuleWeaponIds: layers All -> SkinSlot, ignores auto-discovered cache.
+    {
+        cfg::ConfigStore st;
+        CHECK(st.SettingsData.SyncVanillaHudNames == 1);
+        std::istringstream ini1("[General]\nSyncVanillaHudNames = 2\n");
+        st.ParseMainIniStream(ini1);
+        CHECK(st.SettingsData.SyncVanillaHudNames == 2);
+        std::istringstream ini2("[General]\nSyncVanillaHudNames = explicit\n");
+        st.ParseMainIniStream(ini2);
+        CHECK(st.SettingsData.SyncVanillaHudNames == 1);
+        std::istringstream ini3("[General]\nSyncVanillaHudNames = off\n");
+        st.ParseMainIniStream(ini3);
+        CHECK(st.SettingsData.SyncVanillaHudNames == 0);
+
+        std::istringstream ruleIni(
+            "[crvs : All]\n"
+            "SpWeaponID2 = plsl\n"
+            "GunWeaponID = pgun\n"
+            "[304 : 3]\n"
+            "SpWeaponID2 = tls\n"
+            "MainWeaponID = lacm\n");
+        CHECK(st.ParseRuleIniStream(ruleIni, "test.ini", "test.ini", false) == 2);
+        cfg::DiscoveredLoadout dl;
+        dl.SpwId[0] = "xsdb";
+        st.Discovered[cfg::MakePlaneSkinKey(304, 0)] = dl;
+        cfg::DiscoveredAuxLoadout ax;
+        ax.MainId = "mgp";
+        st.DiscoveredAux[cfg::MakePlaneSkinKey(304, 0)] = ax;
+
+        std::string spw[3], gun, main;
+        st.EvaluateExplicitRuleWeaponIds(304, "crvs", 0, spw, gun, main);
+        CHECK(spw[0].empty() && spw[1] == "plsl" && spw[2].empty() && gun == "pgun" && main.empty());
+
+        st.EvaluateExplicitRuleWeaponIds(304, "crvs", 2, spw, gun, main);
+        CHECK(spw[0].empty() && spw[1] == "tls" && spw[2].empty() && gun == "pgun" && main == "lacm");
+
+        st.EvaluateExplicitRuleWeaponIds(304, "crvs", -1, spw, gun, main);
+        CHECK(spw[0].empty() && spw[1] == "plsl" && spw[2].empty() && gun == "pgun" && main.empty());
+    }
+
     // Confirm all 15 hook RVAs are strictly distinct.
     const ac7::u32 allHooks[15] = {
         ac7::rva::UNimbusGameInstance_SetPlaneAndSWP,

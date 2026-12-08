@@ -506,7 +506,9 @@ struct UWeaponActivator {
     APlayerPlane*                 OwnerPlane;
     u8                            Pad258[0x280 - 0x258];
     TArray<FSpecialWeaponConfig*> SpecialWeaponConfigs;
-    u8                            Pad290[0x493 - 0x290];
+    u8                            Pad290[0x430 - 0x290];
+    TArray<FString>               CachedWeaponNames; // [0]=GUN, [1]=MSL, [2]=SPW (populated @ 0x00884650)
+    u8                            Pad440[0x493 - 0x440];
     u8                            bUsingForcedMissionSpWeapon;
 };
 static_assert(offsetof(UWeaponActivator, OwnerPrivate)                == 0x0E0, "UWeaponActivator::OwnerPrivate");
@@ -517,6 +519,7 @@ static_assert(offsetof(UWeaponActivator, SpecialWeaponConfig2)        == 0x188, 
 static_assert(offsetof(UWeaponActivator, SpecialWeaponConfig3)        == 0x1B8, "UWeaponActivator::SpecialWeaponConfig3");
 static_assert(offsetof(UWeaponActivator, OwnerPlane)                  == 0x250, "UWeaponActivator::OwnerPlane");
 static_assert(offsetof(UWeaponActivator, SpecialWeaponConfigs)        == 0x280, "UWeaponActivator::SpecialWeaponConfigs");
+static_assert(offsetof(UWeaponActivator, CachedWeaponNames)           == 0x430, "UWeaponActivator::CachedWeaponNames");
 static_assert(offsetof(UWeaponActivator, bUsingForcedMissionSpWeapon) == 0x493, "UWeaponActivator::bUsingForcedMissionSpWeapon");
 
 struct FMissionOverrideSlice {

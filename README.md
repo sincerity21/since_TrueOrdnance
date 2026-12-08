@@ -27,6 +27,7 @@ Self-contained Win64 C++ runtime mod (with thin UE4SS v3 Lua shim) for *Ace Comb
   - `0x2E` (`MSL {HudAttack_Name_Reloading}`) → e.g. `MSTM RELOADING`, `GUN RELOADING`
   - `0x2D` (`GUN {HudAttack_Name_Empty}`) → e.g. `PLSL EMPTY`
   Leaves localized surrounding text across all languages and the underlying `Messages[]` templates unmutated (safe across MP respawns / aircraft swaps).
+- **In-mission HUD weapon name sync (`SyncVanillaHudNames`, zero extra hooks):** After `UWeaponActivator::Initialize` populates `CachedWeaponNames[0..2]` (`+0x430`), optionally updates the cached HUD short label via `LocalizedTextManager_FindString` (`tableIndex = 0`, skipping missing/`(DUMMY)` entries and `tgtp`) **without** altering Blueprint CDO `WeaponID`s, firing logic, reticles, or damage. `0` = off; `1` (**default**) = explicit `[Aliases]` / `aliases_manual.lua` or INI/Lua rule overrides (`SpWeaponID1..3`, `GunWeaponID`, `MainWeaponID`); `2` = explicit plus automatic non-stock addon `PPDT` vanilla mismatch on SPW (e.g. `plwp_gplsl_crvs` on a `WID_mgp` donor showing `PLSL` instead of `MGP`, while skipping stock `plwp_<donor>_*` swap mods).
 
 ### 3. Shared DataTable Reload (`0x004F7FB0`, `1` hook)
 - Installed whenever either `[Modules]` toggle is `1`. On `UGameDataManager::LoadDataTables`, rebuilds the shared live `PwdtIndex`, retires stale shadow `PPDT` rows, and re-seeds `g_PartsWeaponCategoryTable[35..99]`.
@@ -60,7 +61,7 @@ Requires the [UE4SS custom build for Ace Combat 7 (Nexus Mods #2474)](https://ww
    ```
    *(Keep your existing `dwmapi.dll` untouched.)*
 3. Launch the game and inspect `ue4ss\Mods\TrueOrdnance\TrueOrdnance.log` (opened with `_SH_DENYWR` shared read access so you can tail it live while AC7 runs):
-   - Expect `=== TrueOrdnance v1.0.0 active (15 hooks installed) ===` when both modules are enabled (`12` with only `EnableLoadoutSync = 1`, `4` with only `EnableCustomWeaponIdentity = 1`, `0` if both are `0`).
+   - Expect `=== TrueOrdnance v1.1.0 active (15 hooks installed) ===` when both modules are enabled (`12` with only `EnableLoadoutSync = 1`, `4` with only `EnableCustomWeaponIdentity = 1`, `0` if both are `0`).
 
 ### Migrating Configs from `AutoSpw` + `CustomSPW`
 - Copy any drop-in rule packs from `AutoSpw\configs\` / `AutoSpw\Scripts\configs\` (`.ini` and legacy `.lua`) into `TrueOrdnance\configs\` / `TrueOrdnance\Scripts\configs\`.
@@ -75,7 +76,7 @@ Requires the [UE4SS custom build for Ace Combat 7 (Nexus Mods #2474)](https://ww
 - **`[Modules]` (startup-gated — restart AC7 to apply changes):**
   - `EnableLoadoutSync = 1` (`0` leaves all 11 Hangar/Viewer/shadow-`PPDT` functions completely unpatched)
   - `EnableCustomWeaponIdentity = 1` (`0` leaves all 3 mission/parts/toast functions completely unpatched)
-- **`[General]` (live-reloadable via `trueordnance_reload`):** `VerboseLog`, `AlwaysAutoSync`, `DetectBaseSkinSwaps`, `SyncMainWeaponLabel`, `SyncGunWeaponLabel`, `SyncMainWeaponAmmoPreview`, `SyncViewerLabels`, `ScanOnly`, `UseDiskCache`, `BypassSaveDlcValidation`, `AutoRefreshHangarUI`, `SeedHangarPartsFromDurability`, `FixHangarPartsOob`, `RestoreSpecialDonorCdoAfterInit`, `SyncHudWeaponToasts`.
+- **`[General]` (live-reloadable via `trueordnance_reload`):** `VerboseLog`, `AlwaysAutoSync`, `DetectBaseSkinSwaps`, `SyncMainWeaponLabel`, `SyncGunWeaponLabel`, `SyncMainWeaponAmmoPreview`, `SyncViewerLabels`, `ScanOnly`, `UseDiskCache`, `BypassSaveDlcValidation`, `AutoRefreshHangarUI`, `SeedHangarPartsFromDurability`, `FixHangarPartsOob`, `RestoreSpecialDonorCdoAfterInit`, `SyncHudWeaponToasts`, `SyncVanillaHudNames`.
 - **`[Aliases]`**, **`[DonorParts]`**, **`[HudOnly]`**, **`[FullIdentity]`** — optional overrides documented inline inside `TrueOrdnance.ini`.
 
 ### Native `.ini` Rule Example (`configs/*.ini` or `Scripts/configs/*.ini`)
@@ -141,7 +142,7 @@ build.bat path\to\reference_image.bin
 ## AI Usage & Collaboration
 
 This project and its predecessors were developed with AI assistance:
-- **TrueOrdnance (`v1.0.0`), AutoSpw v2, and CustomSPW:** Developed in collaboration with **Antigravity (Google DeepMind)** — assisted with clean-room static analysis of *Ace Combat 7*'s `EWeaponID`, `AHangarManager`, `FSkinDataTable`, `UGameDataManager`, `UHangarStatusWidget`, `UWeaponActivator`, `UPartsManager`, and `UHUDMessageWidget` code paths, modular C++ / trampoline implementation (`src/`), thin Lua compatibility shim (`Scripts/main.lua`), offline tests (`tests/test_core.cpp`), and documentation. Because the AI assistant does not have a GitHub user account and cannot be added as a repository collaborator, collaboration is attributed here and via `Co-Authored-By:` trailers in commit history.
+- **TrueOrdnance (`v1.1.0`), AutoSpw v2, and CustomSPW:** Developed in collaboration with **Antigravity (Google DeepMind)** — assisted with clean-room static analysis of *Ace Combat 7*'s `EWeaponID`, `AHangarManager`, `FSkinDataTable`, `UGameDataManager`, `UHangarStatusWidget`, `UWeaponActivator`, `UPartsManager`, and `UHUDMessageWidget` code paths, modular C++ / trampoline implementation (`src/`), thin Lua compatibility shim (`Scripts/main.lua`), offline tests (`tests/test_core.cpp`), and documentation. Because the AI assistant does not have a GitHub user account and cannot be added as a repository collaborator, collaboration is attributed here and via `Co-Authored-By:` trailers in commit history.
 - **Original AutoSpw v1 (pure-Lua release, Nexus #3799):** Developed with AI assistance using **Cursor**.
 - Project direction, design decisions, config authoring, and live in-game verification were directed and performed by **sincerity21**.
 
