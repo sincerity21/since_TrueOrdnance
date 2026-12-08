@@ -55,12 +55,8 @@ Requires the [UE4SS custom build for Ace Combat 7 (Nexus Mods #2474)](https://ww
        configs\
          ... (drop native .ini and/or legacy AutoSpw v1 .lua packs here)
    ```
-2. If your UE4SS setup loads mods from `mods.txt` (in addition to `enabled.txt`), add:
-   ```text
-   TrueOrdnance : 1
-   ```
    *(Keep your existing `dwmapi.dll` untouched.)*
-3. Launch the game and inspect `ue4ss\Mods\TrueOrdnance\TrueOrdnance.log` (opened with `_SH_DENYWR` shared read access so you can tail it live while AC7 runs):
+2. Launch the game and inspect `ue4ss\Mods\TrueOrdnance\TrueOrdnance.log` (opened with `_SH_DENYWR` shared read access so you can tail it live while AC7 runs):
    - Expect `=== TrueOrdnance v1.1.0 active (15 hooks installed) ===` when both modules are enabled (`12` with only `EnableLoadoutSync = 1`, `4` with only `EnableCustomWeaponIdentity = 1`, `0` if both are `0`).
 
 ### Migrating Configs from `AutoSpw` + `CustomSPW`
