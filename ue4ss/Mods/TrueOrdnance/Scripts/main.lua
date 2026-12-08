@@ -1,5 +1,5 @@
 --[[
-  TrueOrdnance — Thin UE4SS v3 Lua shim for TrueOrdnance.dll.
+  TrueOrdnance (by sincerity2103) — Thin UE4SS v3 Lua shim for TrueOrdnance.dll.
 
   Responsibilities:
     1. Enumerate legacy AutoSpw v1 `Scripts/configs/*.lua` and `Scripts/configs/per_skin/*.lua`
@@ -348,7 +348,7 @@ if not ok then
     log("ERROR: luaopen_TrueOrdnance threw: " .. tostring(call_err))
     return
 end
-log("Initialized TrueOrdnance.dll — see TrueOrdnance.log for status and hook details.")
+log("Initialized TrueOrdnance v1.1.0 by sincerity2103 — see TrueOrdnance.log for status and hook details.")
 
 -- UE4SS live console commands (no game restart required for [General] / rules / parts seeding).
 if type(RegisterConsoleCommandHandler) == "function" then

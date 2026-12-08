@@ -1,4 +1,4 @@
-// TrueOrdnance — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
+// TrueOrdnance v1.1.0 by sincerity2103 — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
 // Self-contained Win64 C++ hook DLL (KERNEL32.dll only, zero UE4SS / Lua C++ ABI coupling).
 
 #include "loadout_sync.h"
@@ -46,7 +46,7 @@ bool __cdecl TrueOrdnance_Init() {
     }
 
     rt::OpenLogLocked();
-    rt::LogLine(false, "=== TrueOrdnance v1.1.0 initializing ===");
+    rt::LogLine(false, "=== TrueOrdnance v1.1.0 by sincerity2103 initializing ===");
     rt::LoadAllConfigsLocked();
 
     rt::g_ActiveLoadoutSync    = rt::g_Store.SettingsData.EnableLoadoutSync;
