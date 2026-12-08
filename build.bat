@@ -43,10 +43,20 @@ if "%SDK_VER%"=="" (
     exit /b 1
 )
 
+set "SDK_RC=%SDK_ROOT%\bin\%SDK_VER%\x64\rc.exe"
+if not exist "%SDK_RC%" set "SDK_RC=%SDK_ROOT%\bin\x64\rc.exe"
+if not exist "%SDK_RC%" (
+    echo ERROR: Windows 10 SDK x64 rc.exe not found under "%SDK_ROOT%\bin"
+    exit /b 1
+)
+
 set "INCLUDE=%VC_INC%;%SDK_ROOT%\Include\%SDK_VER%\ucrt;%SDK_ROOT%\Include\%SDK_VER%\um;%SDK_ROOT%\Include\%SDK_VER%\shared"
 set "LIB=%VC_LIB%;%SDK_ROOT%\Lib\%SDK_VER%\ucrt\x64;%SDK_ROOT%\Lib\%SDK_VER%\um\x64"
 
 echo [1/3] Compiling TrueOrdnance.dll (Windows SDK %SDK_VER%, static /MT)...
+"%SDK_RC%" /nologo /fo "%BUILD%\version.res" "%ROOT%src\version.rc"
+if errorlevel 1 exit /b 1
+
 "%MSVC_CL%" /nologo /c /O2 /MT /W4 /WX /EHsc /GR- /GS /GF /Gy ^
     /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS ^
     /Fo"%BUILD%\\" ^
@@ -64,6 +74,7 @@ if errorlevel 1 exit /b 1
     "%BUILD%\loadout_sync.obj" ^
     "%BUILD%\weapon_identity.obj" ^
     "%BUILD%\dllmain.obj" ^
+    "%BUILD%\version.res" ^
     kernel32.lib
 if errorlevel 1 exit /b 1
 

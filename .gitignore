@@ -3,6 +3,7 @@ build/
 dist/
 .vs/
 *.obj
+*.res
 *.pdb
 *.exp
 *.lib
