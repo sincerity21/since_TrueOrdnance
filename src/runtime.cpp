@@ -48,6 +48,7 @@ FnMemoryFree               g_FnMemoryFree          = nullptr;
 FnGetObjectName            g_FnGetObjectName       = nullptr;
 UGameDataManager**         g_GameDataManagerPtr    = nullptr;
 FPartsWeaponCategoryEntry* g_PartsTable            = nullptr;
+u32                        g_GameImageSize         = 0;
 
 namespace {
 
@@ -159,53 +160,22 @@ bool VerifyAce7ImageIdentity(std::uint8_t* base) {
         return false;
     }
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
-        LogLine(false, "ERROR: Invalid DOS header signature.");
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0x40 || dos->e_lfanew > 0x1000) {
+        LogLine(false, "ERROR: Invalid DOS header.");
         return false;
     }
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
-        LogLine(false, "ERROR: Not a 64-bit PE image.");
+    if (nt->Signature != IMAGE_NT_SIGNATURE
+        || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64
+        || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC
+        || nt->OptionalHeader.SizeOfImage < 0x1000u) {
+        LogLine(false, "ERROR: Host executable is not a 64-bit PE image.");
         return false;
     }
 
-    const u32 ts  = nt->FileHeader.TimeDateStamp;
-    const u32 soi = nt->OptionalHeader.SizeOfImage;
-    if (ts != kExpectedTimeDateStamp || soi != kExpectedSizeOfImage) {
-        LogLine(false, "ERROR: Unsupported Ace7Game.exe build (TimeDateStamp=0x%08X SizeOfImage=0x%08X; expected 0x%08X / 0x%08X).",
-            ts, soi, kExpectedTimeDateStamp, kExpectedSizeOfImage);
-        return false;
-    }
-
-    const IMAGE_DATA_DIRECTORY& dbgDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
-    if (dbgDir.VirtualAddress == 0 || dbgDir.Size < sizeof(IMAGE_DEBUG_DIRECTORY)) {
-        LogLine(false, "ERROR: Missing PE debug directory.");
-        return false;
-    }
-
-    bool guidMatched = false;
-    const auto* entries = reinterpret_cast<const IMAGE_DEBUG_DIRECTORY*>(base + dbgDir.VirtualAddress);
-    const std::size_t count = dbgDir.Size / sizeof(IMAGE_DEBUG_DIRECTORY);
-    for (std::size_t i = 0; i < count; ++i) {
-        if (entries[i].Type == IMAGE_DEBUG_TYPE_CODEVIEW
-            && entries[i].AddressOfRawData != 0
-            && entries[i].AddressOfRawData <= soi - 24) {
-            const std::uint8_t* cv = base + entries[i].AddressOfRawData;
-            u32 age = 0;
-            std::memcpy(&age, cv + 20, sizeof(age));
-            if (std::memcmp(cv, "RSDS", 4) == 0
-                && std::memcmp(cv + 4, kExpectedPdbGuid, sizeof(kExpectedPdbGuid)) == 0
-                && age == kExpectedPdbAge) {
-                guidMatched = true;
-                break;
-            }
-        }
-    }
-    if (!guidMatched) {
-        LogLine(false, "ERROR: PDB GUID/age mismatch; expected BFEE1AE9FC774087834E9CCE6D7D07CA-1.");
-        return false;
-    }
-    LogLine(false, "Verified Ace7Game.exe @ %p (TimeDateStamp=0x%08X, GUID matched).", base, ts);
+    g_GameImageSize = nt->OptionalHeader.SizeOfImage;
+    LogLine(false, "Host executable @ %p (TimeDateStamp=0x%08X SizeOfImage=0x%08X).",
+        base, nt->FileHeader.TimeDateStamp, g_GameImageSize);
     return true;
 }
 
@@ -247,7 +217,7 @@ u32 ReturnAddressToRva(void* retAddr) {
     }
     const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(retAddr);
     const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(g_GameBase);
-    if (addr < base || addr >= base + kExpectedSizeOfImage) {
+    if (g_GameImageSize == 0 || addr < base || addr >= base + g_GameImageSize) {
         return 0;
     }
     return static_cast<u32>(addr - base);

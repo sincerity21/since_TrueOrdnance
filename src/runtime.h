@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared runtime infrastructure for TrueOrdnance: module paths, PE/GUID verification,
+// Shared runtime infrastructure for TrueOrdnance: module paths, loaded-image bounds,
 // legacy standalone DLL conflict detection, shared-read logger, single lock, native helper
 // pointers, config/cache I/O, and live PlayerWeaponDataTable index.
 
@@ -53,7 +53,7 @@ extern cfg::PwdtIndex    g_PwdtIndex;
 
 extern hook::TrampolinePool g_Pool;
 
-// Shared native helpers initialized once after PE verification.
+// Shared native helpers initialized once after the host image is accepted.
 extern FnGetLocMgr                g_FnGetLocMgr;
 extern FnFindLocString            g_FnFindLocString;
 extern FnGetPlaneSkinRows         g_FnGetPlaneSkinRows;

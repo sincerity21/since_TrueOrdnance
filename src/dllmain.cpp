@@ -1,4 +1,4 @@
-// TrueOrdnance v1.1.0 by sincerity2103 — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
+// TrueOrdnance v1.1.1 by sincerity2103 — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
 // Self-contained Win64 C++ hook DLL (KERNEL32.dll only, zero UE4SS / Lua C++ ABI coupling).
 
 #include "loadout_sync.h"
@@ -46,7 +46,7 @@ bool __cdecl TrueOrdnance_Init() {
     }
 
     rt::OpenLogLocked();
-    rt::LogLine(false, "=== TrueOrdnance v1.1.0 by sincerity2103 initializing ===");
+    rt::LogLine(false, "=== TrueOrdnance v1.1.1 by sincerity2103 initializing ===");
     rt::LoadAllConfigsLocked();
 
     rt::g_ActiveLoadoutSync    = rt::g_Store.SettingsData.EnableLoadoutSync;
@@ -58,7 +58,7 @@ bool __cdecl TrueOrdnance_Init() {
 
     rt::g_GameBase = reinterpret_cast<std::uint8_t*>(::GetModuleHandleW(nullptr));
     if (!rt::VerifyAce7ImageIdentity(rt::g_GameBase)) {
-        rt::SetStatus("error: unsupported Ace7Game.exe build (see TrueOrdnance.log)");
+        rt::SetStatus("error: host executable is not a 64-bit PE (see TrueOrdnance.log)");
         rt::CloseLogLocked();
         ::LeaveCriticalSection(&rt::g_Lock);
         return false;
@@ -77,7 +77,7 @@ bool __cdecl TrueOrdnance_Init() {
         rt::g_Initialized.store(true, std::memory_order_release);
         rt::SetStatus("ok: idle (0 hooks installed; both modules disabled)");
         rt::LogLine(false, "Both [Modules] toggles are 0 — 0 hooks installed.");
-        rt::LogLine(false, "=== TrueOrdnance v1.1.0 active (idle) ===");
+        rt::LogLine(false, "=== TrueOrdnance v1.1.1 active (idle) ===");
         ::LeaveCriticalSection(&rt::g_Lock);
         return true;
     }
@@ -155,7 +155,7 @@ bool __cdecl TrueOrdnance_Init() {
 
     rt::g_Initialized.store(true, std::memory_order_release);
     rt::SetStatus("ok: active (%d hooks installed)", installedCount);
-    rt::LogLine(false, "=== TrueOrdnance v1.1.0 active (%d hooks installed) ===", installedCount);
+    rt::LogLine(false, "=== TrueOrdnance v1.1.1 active (%d hooks installed) ===", installedCount);
     ::LeaveCriticalSection(&rt::g_Lock);
     return true;
 }
@@ -175,7 +175,7 @@ void __cdecl TrueOrdnance_Shutdown() {
         rt::g_ActiveWeaponIdentity = false;
         rt::g_Initialized.store(false, std::memory_order_release);
         rt::SetStatus("shutdown");
-        rt::LogLine(false, "=== TrueOrdnance v1.1.0 shut down cleanly ===");
+        rt::LogLine(false, "=== TrueOrdnance v1.1.1 shut down cleanly ===");
     }
     rt::CloseLogLocked();
     ::LeaveCriticalSection(&rt::g_Lock);

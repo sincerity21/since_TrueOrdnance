@@ -57,7 +57,7 @@ Requires the [UE4SS custom build for Ace Combat 7 (Nexus Mods #2474)](https://ww
    ```
    *(Keep your existing `dwmapi.dll` untouched.)*
 2. Launch the game and inspect `ue4ss\Mods\TrueOrdnance\TrueOrdnance.log` (opened with `_SH_DENYWR` shared read access so you can tail it live while AC7 runs):
-   - Expect `=== TrueOrdnance v1.1.0 active (15 hooks installed) ===` when both modules are enabled (`12` with only `EnableLoadoutSync = 1`, `4` with only `EnableCustomWeaponIdentity = 1`, `0` if both are `0`).
+   - Expect `=== TrueOrdnance v1.1.1 active (15 hooks installed) ===` when both modules are enabled (`12` with only `EnableLoadoutSync = 1`, `4` with only `EnableCustomWeaponIdentity = 1`, `0` if both are `0`).
 
 ### Migrating Configs from `AutoSpw` + `CustomSPW`
 - Copy any drop-in rule packs from `AutoSpw\configs\` / `AutoSpw\Scripts\configs\` (`.ini` and legacy `.lua`) into `TrueOrdnance\configs\` / `TrueOrdnance\Scripts\configs\`.
@@ -138,13 +138,15 @@ build.bat path\to\reference_image.bin
 ## AI Usage & Collaboration
 
 This project and its predecessors were developed with AI assistance:
-- **TrueOrdnance (`v1.1.0`), AutoSpw v2, and CustomSPW:** Developed in collaboration with **Antigravity (Google DeepMind)** — assisted with clean-room static analysis of *Ace Combat 7*'s `EWeaponID`, `AHangarManager`, `FSkinDataTable`, `UGameDataManager`, `UHangarStatusWidget`, `UWeaponActivator`, `UPartsManager`, and `UHUDMessageWidget` code paths, modular C++ / trampoline implementation (`src/`), thin Lua compatibility shim (`Scripts/main.lua`), offline tests (`tests/test_core.cpp`), and documentation. Because the AI assistant does not have a GitHub user account and cannot be added as a repository collaborator, collaboration is attributed here and via `Co-Authored-By:` trailers in commit history.
+- **TrueOrdnance (`v1.1.1`), AutoSpw v2, and CustomSPW:** Developed in collaboration with **Antigravity (Google DeepMind)** — assisted with clean-room static analysis of *Ace Combat 7*'s `EWeaponID`, `AHangarManager`, `FSkinDataTable`, `UGameDataManager`, `UHangarStatusWidget`, `UWeaponActivator`, `UPartsManager`, and `UHUDMessageWidget` code paths, modular C++ / trampoline implementation (`src/`), thin Lua compatibility shim (`Scripts/main.lua`), offline tests (`tests/test_core.cpp`), and documentation. Because the AI assistant does not have a GitHub user account and cannot be added as a repository collaborator, collaboration is attributed here and via `Co-Authored-By:` trailers in commit history.
+- **TrueOrdnance v1.1.1:** **Grok 4.7 (SpaceXAI)** removed the Steam 2022-11-02 timestamp, image-size, and PDB GUID load gate so DRM-free and other `Ace7Game.exe` builds are accepted when the hook prologues still match, and prepared the v1.1.1 release. Grok does not have a GitHub user account, so this work is attributed here and via a `Co-Authored-By:` trailer.
 - **Original AutoSpw v1 (pure-Lua release, Nexus #3799):** Developed with AI assistance using **Cursor**.
 - Project direction, design decisions, config authoring, and live in-game verification were directed and performed by **sincerity21**.
 
 ## Credits & Acknowledgments
 - **sincerity21 (Fawwaz Shahrom)** — Author / Maintainer ([AutoSpw on Nexus Mods #3799](https://www.nexusmods.com/acecombat7skiesunknown/mods/3799)).
 - **Antigravity (Google DeepMind)** — AI collaborator (reverse-engineering analysis, native C++/Lua implementation, tests, documentation).
+- **Grok 4.7 (SpaceXAI)** — AI collaborator (v1.1.1: drop the executable identity gate and ship the release).
 - **Cursor** — AI-assisted development tool used for the original AutoSpw v1 Lua release.
 - **kosnag**, **glgen**, and **Rythus** — Creators/maintainers of the [Ace Combat 7 UE4SS custom build (Nexus Mods #2474)](https://www.nexusmods.com/acecombat7skiesunknown/mods/2474).
 - **RE-UE4SS Contributors** — Upstream [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) scripting framework.

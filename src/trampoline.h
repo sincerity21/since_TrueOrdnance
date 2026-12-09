@@ -37,6 +37,29 @@ inline void WriteAbsJump(std::uint8_t* dst, const void* target) {
     std::memcpy(dst + 6, &addr, sizeof(addr));
 }
 
+inline bool IsCommittedReadable(const void* address, std::size_t length) {
+    if (!address || length == 0) {
+        return false;
+    }
+    const auto* cursor = static_cast<const std::uint8_t*>(address);
+    const auto* end = cursor + length;
+    while (cursor < end) {
+        MEMORY_BASIC_INFORMATION info{};
+        if (::VirtualQuery(cursor, &info, sizeof(info)) == 0 || info.State != MEM_COMMIT) {
+            return false;
+        }
+        if ((info.Protect & PAGE_GUARD) != 0 || (info.Protect & 0xFFu) == PAGE_NOACCESS) {
+            return false;
+        }
+        const auto* regionEnd = static_cast<const std::uint8_t*>(info.BaseAddress) + info.RegionSize;
+        if (regionEnd <= cursor) {
+            return false;
+        }
+        cursor = regionEnd;
+    }
+    return true;
+}
+
 class TrampolinePool {
 public:
     bool Init(std::size_t maxHooks) {
@@ -102,6 +125,9 @@ public:
         std::size_t relocOffset = 0)
     {
         if (m_Installed || !target || !detourFn || stolenLen < kAbsJumpSize || stolenLen > kMaxStolenBytes) {
+            return false;
+        }
+        if (!IsCommittedReadable(target, stolenLen)) {
             return false;
         }
         if (expectedPrologue && std::memcmp(target, expectedPrologue, stolenLen) != 0) {
