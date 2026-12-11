@@ -348,7 +348,7 @@ if not ok then
     log("ERROR: luaopen_TrueOrdnance threw: " .. tostring(call_err))
     return
 end
-log("Initialized TrueOrdnance v1.2.0 by sincerity2103 — see TrueOrdnance.log for status and hook details.")
+log("Initialized TrueOrdnance v1.2.1 by sincerity2103 — see TrueOrdnance.log for status and hook details.")
 
 -- UE4SS live console commands (no game restart required for [General] / rules / parts seeding).
 if type(RegisterConsoleCommandHandler) == "function" then

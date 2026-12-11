@@ -934,6 +934,7 @@ struct Settings {
     bool EnableLoadoutSync               = true;
     bool EnableCustomWeaponIdentity      = true;
     bool UnlimitedMaxLoadedCount         = false; // OFF by default; restart required
+    bool FixDropTankGunSound             = true;  // ON by default; restart required
 
     // [General] — shared.
     bool VerboseLog                      = true;
@@ -1045,6 +1046,8 @@ struct ConfigStore {
                     SettingsData.EnableCustomWeaponIdentity = ParseBoolValue(val, SettingsData.EnableCustomWeaponIdentity);
                 } else if (key == "unlimitedmaxloadedcount") {
                     SettingsData.UnlimitedMaxLoadedCount = ParseBoolValue(val, SettingsData.UnlimitedMaxLoadedCount);
+                } else if (key == "fixdroptankgunsound") {
+                    SettingsData.FixDropTankGunSound = ParseBoolValue(val, SettingsData.FixDropTankGunSound);
                 }
             } else if (section == "unlimitedmaxloadedcountblacklistaliases") {
                 const std::string tok = ToLowerAscii(Trim(key));

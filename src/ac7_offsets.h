@@ -31,7 +31,11 @@ static constexpr i32 kMinCustomWeaponID = 35;
 static constexpr i32 kMaxCustomWeaponID = 99;
 static constexpr i32 kPartsTableCount   = 102; // 0x66 (entries 0..101)
 static constexpr u8  kWeaponID_Msl      = 1u;
+static constexpr u8  kWeaponID_DropTank = 0x68u; // WID_droptank (104)
 static constexpr u8  kWeaponID_None     = 0xFEu;
+static constexpr u8  kWeaponNumber_Gun  = 0u;
+static constexpr u8  kWeaponNumber_Msl  = 1u;
+static constexpr u8  kWeaponNumber_Spw  = 2u;
 
 // UHUDMessageWidget hardcoded weapon toast IDs (HUDMessageWidget.cpp, 0x00496020).
 static constexpr u8  kHudMsg_Weapon1Select = 0x2Bu; // "{HudAttack_Name_Wpn}1 MSL"
@@ -59,6 +63,10 @@ namespace rva {
     static constexpr u32 UHUDMessageWidget_ShowMessage         = 0x00495880u;
     static constexpr u32 Parts_CheckHangarWeaponCompatibility  = 0x0084E8D0u;
     static constexpr u32 UWeaponActivator_Initialize           = 0x00882E40u;
+
+    // DropTank continuous-fire audio fix (1, gated by [Modules] FixDropTankGunSound).
+    // Called from DropTank activate notify (0x00821F94) as (activator, weapon, third).
+    static constexpr u32 UWeaponActivator_NotifyWeaponActivate = 0x00884B80u;
 
     // Shared DataTable reload hook (1, installed whenever either module is enabled).
     static constexpr u32 UGameDataManager_LoadDataTables       = 0x004F7FB0u;
@@ -265,7 +273,17 @@ static constexpr u8 kPrologue_UWeaponActivator_Initialize[14] = {
     0x48, 0x8B, 0xEC        // mov rbp, rsp
 };
 
-// --- Shared (15) ---
+// 15. UWeaponActivator_NotifyWeaponActivate (0x00884B80, 15 B, RIP-independent)
+// DropTank / IEWS activate notify — continuous-fire audio skip for WID_droptank only in stock.
+static constexpr u8 kPrologue_UWeaponActivator_NotifyWeaponActivate[15] = {
+    0x48, 0x89, 0x5C, 0x24, 0x08, // mov qword ptr [rsp+0x8], rbx
+    0x57,                         // push rdi
+    0x48, 0x83, 0xEC, 0x20,       // sub rsp, 0x20
+    0x48, 0x8B, 0xDA,             // mov rbx, rdx
+    0x48, 0x8B, 0xF9              // mov rdi, rcx
+};
+
+// --- Shared (16) ---
 
 // 15. UGameDataManager_LoadDataTables (0x004F7FB0, 18 B, RIP-independent)
 static constexpr u8 kPrologue_UGameDataManager_LoadDataTables[18] = {
@@ -521,10 +539,13 @@ struct APlayerPlane {
     i32                     PlaneID;
     u8                      PadB4C[0x11A8 - 0xB4C];
     UWeaponActivator*       PlayerWeaponActivator;
+    u8                      Pad11B0[0x1A38 - 0x11B0];
+    UClassBase*             DropTankWeaponClass; // hold-ChangeWeapon DropTank / alt-weapon class
 };
 static_assert(offsetof(APlayerPlane, Controller)            == 0x3A0,  "APlayerPlane::Controller");
 static_assert(offsetof(APlayerPlane, PlaneID)               == 0xB48,  "APlayerPlane::PlaneID");
 static_assert(offsetof(APlayerPlane, PlayerWeaponActivator) == 0x11A8, "APlayerPlane::PlayerWeaponActivator");
+static_assert(offsetof(APlayerPlane, DropTankWeaponClass)   == 0x1A38, "APlayerPlane::DropTankWeaponClass");
 
 struct UWeaponActivator {
     UObjectHeader                 Base;
@@ -570,10 +591,13 @@ struct AWeaponBase {
     UObjectHeader Base;
     u8            Pad28[0x3B0 - 0x28];
     u8            WeaponID; // EWeaponID (uint8)
-    u8            Pad3B1[0x44C - 0x3B1];
+    u8            Pad3B1[0x3F8 - 0x3B1];
+    u8            WeaponNumber; // 0=GUN, 1=MSL, 2=SPW (set by arming path)
+    u8            Pad3F9[0x44C - 0x3F9];
     i32           MaxLoadedCount;
 };
 static_assert(offsetof(AWeaponBase, WeaponID) == 0x3B0, "AWeaponBase::WeaponID");
+static_assert(offsetof(AWeaponBase, WeaponNumber) == 0x3F8, "AWeaponBase::WeaponNumber");
 static_assert(offsetof(AWeaponBase, MaxLoadedCount) == 0x44C, "AWeaponBase::MaxLoadedCount");
 
 struct UNimbusGameInstance {

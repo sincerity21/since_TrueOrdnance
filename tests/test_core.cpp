@@ -1,5 +1,5 @@
 // Offline unit, trampoline, and reference-image verification tests for TrueOrdnance v1.0.0.
-// Optional argv[1]: path to unpacked Ace7Game.exe reference image (verifies PE GUID, 15 prologues, 3 relocations).
+// Optional argv[1]: path to unpacked Ace7Game.exe reference image (verifies PE GUID, 16 prologues, 3 relocations).
 
 #include "../src/ac7_offsets.h"
 #include "../src/config.h"
@@ -189,6 +189,7 @@ void TestLoadoutSyncAndCache() {
     CHECK(store.SettingsData.EnableLoadoutSync);
     CHECK(store.SettingsData.EnableCustomWeaponIdentity);
     CHECK(!store.SettingsData.UnlimitedMaxLoadedCount); // OFF by default
+    CHECK(store.SettingsData.FixDropTankGunSound); // ON by default
     CHECK(store.SettingsData.SyncHudWeaponToasts);
 
     int invalidDonors = 0;
@@ -197,6 +198,7 @@ void TestLoadoutSyncAndCache() {
         "EnableLoadoutSync = 1\n"
         "EnableCustomWeaponIdentity = 0\n"
         "UnlimitedMaxLoadedCount = 0\n"
+        "FixDropTankGunSound = 0\n"
         "\n"
         "[General]\n"
         "AlwaysAutoSync = 1\n"
@@ -229,6 +231,7 @@ void TestLoadoutSyncAndCache() {
     CHECK(store.SettingsData.EnableLoadoutSync);
     CHECK(!store.SettingsData.EnableCustomWeaponIdentity);
     CHECK(!store.SettingsData.UnlimitedMaxLoadedCount);
+    CHECK(!store.SettingsData.FixDropTankGunSound);
     CHECK(store.SettingsData.AlwaysAutoSync);
     CHECK(!store.SettingsData.VerboseLog);
     CHECK(store.SettingsData.SeedHangarPartsFromDurability);
@@ -254,11 +257,13 @@ void TestLoadoutSyncAndCache() {
             "EnableLoadoutSync = 0\n"
             "EnableCustomWeaponIdentity = 1\n"
             "UnlimitedMaxLoadedCount = 1\n"
+            "FixDropTankGunSound = 1\n"
         );
         CHECK(store.ParseRuleIniStream(ruleMod, "mod_attempt.ini", "mod_attempt.ini", false) == 0);
         CHECK(store.SettingsData.EnableLoadoutSync);
         CHECK(!store.SettingsData.EnableCustomWeaponIdentity);
         CHECK(!store.SettingsData.UnlimitedMaxLoadedCount);
+        CHECK(!store.SettingsData.FixDropTankGunSound);
     }
 
     // Per-field layering (`All` + `~All` + `SkinSlot` + discovery).
@@ -633,6 +638,28 @@ void TestWeaponIdentityAndToasts() {
     CHECK(uniq.size() == 15);
 }
 
+void TestFixDropTankGunSound() {
+    {
+        cfg::ConfigStore st;
+        CHECK(st.SettingsData.FixDropTankGunSound); // ON by default
+        std::istringstream ini(
+            "[Modules]\n"
+            "FixDropTankGunSound = 0\n"
+        );
+        st.ParseMainIniStream(ini);
+        CHECK(!st.SettingsData.FixDropTankGunSound);
+        std::istringstream onIni(
+            "[Modules]\n"
+            "FixDropTankGunSound = 1\n"
+        );
+        st.ParseMainIniStream(onIni);
+        CHECK(st.SettingsData.FixDropTankGunSound);
+    }
+    static_assert(ac7::kWeaponID_DropTank == 0x68u, "WID_droptank");
+    static_assert(offsetof(ac7::APlayerPlane, DropTankWeaponClass) == 0x1A38, "DropTankWeaponClass");
+    static_assert(offsetof(ac7::AWeaponBase, WeaponNumber) == 0x3F8, "WeaponNumber");
+}
+
 void TestUnlimitedMaxLoadedCount() {
     // Default OFF; both blacklist section names; case-insensitive; disabled entries; duplicate normalization.
     {
@@ -838,6 +865,9 @@ void TestImagePrologues(const char* imagePath) {
     // Shared (1 hook)
     checkPrologue(ac7::rva::UGameDataManager_LoadDataTables,       ac7::kPrologue_UGameDataManager_LoadDataTables,      sizeof(ac7::kPrologue_UGameDataManager_LoadDataTables));
 
+    // FixDropTankGunSound (1 hook)
+    checkPrologue(ac7::rva::UWeaponActivator_NotifyWeaponActivate, ac7::kPrologue_UWeaponActivator_NotifyWeaponActivate, sizeof(ac7::kPrologue_UWeaponActivator_NotifyWeaponActivate));
+
     // Verify all 3 relocated instruction targets match declared RVAs.
     ac7::i32 disp = 0;
     std::memcpy(&disp, ac7::kPrologue_GetPlayerPlaneDataRow + 13, 4);
@@ -859,6 +889,7 @@ int main(int argc, char** argv) {
     TestLoadoutSyncAndCache();
     TestWeaponIdentityAndToasts();
     TestUnlimitedMaxLoadedCount();
+    TestFixDropTankGunSound();
     if (argc > 1) {
         TestImagePrologues(argv[1]);
     }
@@ -867,6 +898,6 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("ALL TESTS PASSED%s.\n",
-        argc > 1 ? " (including reference image GUID, 15-prologue & 3-relocation check)" : "");
+        argc > 1 ? " (including reference image GUID, 16-prologue & 3-relocation check)" : "");
     return 0;
 }

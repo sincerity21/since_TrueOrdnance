@@ -63,6 +63,7 @@ if errorlevel 1 exit /b 1
     "%ROOT%src\runtime.cpp" ^
     "%ROOT%src\loadout_sync.cpp" ^
     "%ROOT%src\weapon_identity.cpp" ^
+    "%ROOT%src\drop_tank_audio.cpp" ^
     "%ROOT%src\dllmain.cpp"
 if errorlevel 1 exit /b 1
 
@@ -73,6 +74,7 @@ if errorlevel 1 exit /b 1
     "%BUILD%\runtime.obj" ^
     "%BUILD%\loadout_sync.obj" ^
     "%BUILD%\weapon_identity.obj" ^
+    "%BUILD%\drop_tank_audio.obj" ^
     "%BUILD%\dllmain.obj" ^
     "%BUILD%\version.res" ^
     kernel32.lib

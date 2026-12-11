@@ -1,6 +1,7 @@
-// TrueOrdnance v1.2.0 by sincerity2103 — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
+// TrueOrdnance v1.2.1 by sincerity2103 — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
 // Self-contained Win64 C++ hook DLL (KERNEL32.dll only, zero UE4SS / Lua C++ ABI coupling).
 
+#include "drop_tank_audio.h"
 #include "loadout_sync.h"
 #include "runtime.h"
 #include "weapon_identity.h"
@@ -46,12 +47,13 @@ bool __cdecl TrueOrdnance_Init() {
     }
 
     rt::OpenLogLocked();
-    rt::LogLine(false, "=== TrueOrdnance v1.2.0 by sincerity2103 initializing ===");
+    rt::LogLine(false, "=== TrueOrdnance v1.2.1 by sincerity2103 initializing ===");
     rt::LoadAllConfigsLocked();
 
     rt::g_ActiveLoadoutSync             = rt::g_Store.SettingsData.EnableLoadoutSync;
     rt::g_ActiveWeaponIdentity          = rt::g_Store.SettingsData.EnableCustomWeaponIdentity;
     rt::g_ActiveUnlimitedMaxLoadedCount = rt::g_Store.SettingsData.UnlimitedMaxLoadedCount;
+    rt::g_ActiveFixDropTankGunSound     = rt::g_Store.SettingsData.FixDropTankGunSound;
 
     if (rt::g_ActiveLoadoutSync) {
         rt::LoadDiskCacheLocked();
@@ -74,11 +76,12 @@ bool __cdecl TrueOrdnance_Init() {
 
     rt::BindNativeHelpers(rt::g_GameBase);
 
-    if (!rt::g_ActiveLoadoutSync && !rt::g_ActiveWeaponIdentity && !rt::g_ActiveUnlimitedMaxLoadedCount) {
+    if (!rt::g_ActiveLoadoutSync && !rt::g_ActiveWeaponIdentity
+        && !rt::g_ActiveUnlimitedMaxLoadedCount && !rt::g_ActiveFixDropTankGunSound) {
         rt::g_Initialized.store(true, std::memory_order_release);
         rt::SetStatus("ok: idle (0 hooks installed; all modules disabled)");
         rt::LogLine(false, "All [Modules] toggles are 0 — 0 hooks installed.");
-        rt::LogLine(false, "=== TrueOrdnance v1.2.0 active (idle) ===");
+        rt::LogLine(false, "=== TrueOrdnance v1.2.1 active (idle) ===");
         ::LeaveCriticalSection(&rt::g_Lock);
         return true;
     }
@@ -94,7 +97,7 @@ bool __cdecl TrueOrdnance_Init() {
     int installedCount = 0;
     bool ok = true;
 
-    // Shared DataTable reload hook: LoadoutSync and/or WeaponIdentity (not Unlimited alone).
+    // Shared DataTable reload hook: LoadoutSync and/or WeaponIdentity (not Unlimited / DropTank alone).
     const bool needSharedLoadTables = rt::g_ActiveLoadoutSync || rt::g_ActiveWeaponIdentity;
     if (needSharedLoadTables) {
         if (!g_HookLoadDataTables.Install(
@@ -145,8 +148,20 @@ bool __cdecl TrueOrdnance_Init() {
         }
     }
 
+    if (ok && rt::g_ActiveFixDropTankGunSound) {
+        const int n = drop_tank_audio::InstallHooksLocked();
+        if (n < 0) {
+            ok = false;
+        } else {
+            installedCount += n;
+        }
+    } else if (!rt::g_ActiveFixDropTankGunSound) {
+        rt::LogLine(false, "Skipped FixDropTankGunSound (FixDropTankGunSound = 0; 1 function left untouched).");
+    }
+
     if (!ok) {
         rt::LogLine(false, "Rolling back all installed hooks...");
+        drop_tank_audio::ShutdownLocked();
         weapon_identity::ShutdownLocked();
         loadout_sync::ShutdownLocked();
         g_HookLoadDataTables.Remove();
@@ -169,7 +184,7 @@ bool __cdecl TrueOrdnance_Init() {
 
     rt::g_Initialized.store(true, std::memory_order_release);
     rt::SetStatus("ok: active (%d hooks installed)", installedCount);
-    rt::LogLine(false, "=== TrueOrdnance v1.2.0 active (%d hooks installed) ===", installedCount);
+    rt::LogLine(false, "=== TrueOrdnance v1.2.1 active (%d hooks installed) ===", installedCount);
     ::LeaveCriticalSection(&rt::g_Lock);
     return true;
 }
@@ -180,6 +195,7 @@ void __cdecl TrueOrdnance_Shutdown() {
     }
     ::EnterCriticalSection(&rt::g_Lock);
     if (rt::g_Initialized.load(std::memory_order_relaxed)) {
+        drop_tank_audio::ShutdownLocked();
         weapon_identity::ShutdownLocked();
         loadout_sync::ShutdownLocked();
         g_HookLoadDataTables.Remove();
@@ -188,9 +204,10 @@ void __cdecl TrueOrdnance_Shutdown() {
         rt::g_ActiveLoadoutSync             = false;
         rt::g_ActiveWeaponIdentity          = false;
         rt::g_ActiveUnlimitedMaxLoadedCount = false;
+        rt::g_ActiveFixDropTankGunSound     = false;
         rt::g_Initialized.store(false, std::memory_order_release);
         rt::SetStatus("shutdown");
-        rt::LogLine(false, "=== TrueOrdnance v1.2.0 shut down cleanly ===");
+        rt::LogLine(false, "=== TrueOrdnance v1.2.1 shut down cleanly ===");
     }
     rt::CloseLogLocked();
     ::LeaveCriticalSection(&rt::g_Lock);
@@ -206,15 +223,18 @@ bool __cdecl TrueOrdnance_Reload() {
 
     if (rt::g_Store.SettingsData.EnableLoadoutSync != rt::g_ActiveLoadoutSync
         || rt::g_Store.SettingsData.EnableCustomWeaponIdentity != rt::g_ActiveWeaponIdentity
-        || rt::g_Store.SettingsData.UnlimitedMaxLoadedCount != rt::g_ActiveUnlimitedMaxLoadedCount) {
+        || rt::g_Store.SettingsData.UnlimitedMaxLoadedCount != rt::g_ActiveUnlimitedMaxLoadedCount
+        || rt::g_Store.SettingsData.FixDropTankGunSound != rt::g_ActiveFixDropTankGunSound) {
         rt::LogLine(false,
-            "NOTE: [Modules] toggles changed in TrueOrdnance.ini (active: LoadoutSync=%d CustomWeaponIdentity=%d UnlimitedMaxLoadedCount=%d; file: %d / %d / %d) — restart Ace Combat 7 to change installed hooks.",
+            "NOTE: [Modules] toggles changed in TrueOrdnance.ini (active: LoadoutSync=%d CustomWeaponIdentity=%d UnlimitedMaxLoadedCount=%d FixDropTankGunSound=%d; file: %d / %d / %d / %d) — restart Ace Combat 7 to change installed hooks.",
             rt::g_ActiveLoadoutSync ? 1 : 0,
             rt::g_ActiveWeaponIdentity ? 1 : 0,
             rt::g_ActiveUnlimitedMaxLoadedCount ? 1 : 0,
+            rt::g_ActiveFixDropTankGunSound ? 1 : 0,
             rt::g_Store.SettingsData.EnableLoadoutSync ? 1 : 0,
             rt::g_Store.SettingsData.EnableCustomWeaponIdentity ? 1 : 0,
-            rt::g_Store.SettingsData.UnlimitedMaxLoadedCount ? 1 : 0);
+            rt::g_Store.SettingsData.UnlimitedMaxLoadedCount ? 1 : 0,
+            rt::g_Store.SettingsData.FixDropTankGunSound ? 1 : 0);
     }
 
     if (rt::g_ActiveLoadoutSync) {

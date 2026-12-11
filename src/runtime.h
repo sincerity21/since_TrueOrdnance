@@ -39,6 +39,7 @@ extern std::atomic<bool> g_Initialized;
 extern bool              g_ActiveLoadoutSync;
 extern bool              g_ActiveWeaponIdentity;
 extern bool              g_ActiveUnlimitedMaxLoadedCount;
+extern bool              g_ActiveFixDropTankGunSound;
 
 extern std::wstring      g_ModDir;
 extern std::wstring      g_MainIniPath;

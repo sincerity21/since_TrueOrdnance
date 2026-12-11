@@ -20,6 +20,7 @@ std::atomic<bool> g_Initialized{false};
 bool              g_ActiveLoadoutSync              = false;
 bool              g_ActiveWeaponIdentity           = false;
 bool              g_ActiveUnlimitedMaxLoadedCount  = false;
+bool              g_ActiveFixDropTankGunSound      = false;
 
 std::wstring      g_ModDir;
 std::wstring      g_MainIniPath;
@@ -344,10 +345,11 @@ void LoadAllConfigsLocked() {
 
     const cfg::Settings& s = g_Store.SettingsData;
     LogLine(false,
-        "Modules: LoadoutSync=%d CustomWeaponIdentity=%d UnlimitedMaxLoadedCount=%d | Verbose=%d",
+        "Modules: LoadoutSync=%d CustomWeaponIdentity=%d UnlimitedMaxLoadedCount=%d FixDropTankGunSound=%d | Verbose=%d",
         s.EnableLoadoutSync ? 1 : 0,
         s.EnableCustomWeaponIdentity ? 1 : 0,
         s.UnlimitedMaxLoadedCount ? 1 : 0,
+        s.FixDropTankGunSound ? 1 : 0,
         s.VerboseLog ? 1 : 0);
     LogLine(false,
         "LoadoutSync cfg: AlwaysAutoSync=%d DetectBaseSwaps=%d SyncMsl=%d SyncGun=%d SyncMslAmmo=%d SyncViewer=%d ScanOnly=%d DiskCache=%d BypassDlc=%d AutoRefresh=%d | rules=%zu (lua=%d ini=%d from %d file(s)) aliases=%zu",
