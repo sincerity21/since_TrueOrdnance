@@ -1,4 +1,4 @@
-// TrueOrdnance v1.2.1 by sincerity2103 — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
+// TrueOrdnance v1.2.2 by sincerity2103 — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
 // Self-contained Win64 C++ hook DLL (KERNEL32.dll only, zero UE4SS / Lua C++ ABI coupling).
 
 #include "drop_tank_audio.h"
@@ -47,7 +47,7 @@ bool __cdecl TrueOrdnance_Init() {
     }
 
     rt::OpenLogLocked();
-    rt::LogLine(false, "=== TrueOrdnance v1.2.1 by sincerity2103 initializing ===");
+    rt::LogLine(false, "=== TrueOrdnance v1.2.2 by sincerity2103 initializing ===");
     rt::LoadAllConfigsLocked();
 
     rt::g_ActiveLoadoutSync             = rt::g_Store.SettingsData.EnableLoadoutSync;
@@ -81,7 +81,7 @@ bool __cdecl TrueOrdnance_Init() {
         rt::g_Initialized.store(true, std::memory_order_release);
         rt::SetStatus("ok: idle (0 hooks installed; all modules disabled)");
         rt::LogLine(false, "All [Modules] toggles are 0 — 0 hooks installed.");
-        rt::LogLine(false, "=== TrueOrdnance v1.2.1 active (idle) ===");
+        rt::LogLine(false, "=== TrueOrdnance v1.2.2 active (idle) ===");
         ::LeaveCriticalSection(&rt::g_Lock);
         return true;
     }
@@ -184,7 +184,7 @@ bool __cdecl TrueOrdnance_Init() {
 
     rt::g_Initialized.store(true, std::memory_order_release);
     rt::SetStatus("ok: active (%d hooks installed)", installedCount);
-    rt::LogLine(false, "=== TrueOrdnance v1.2.1 active (%d hooks installed) ===", installedCount);
+    rt::LogLine(false, "=== TrueOrdnance v1.2.2 active (%d hooks installed) ===", installedCount);
     ::LeaveCriticalSection(&rt::g_Lock);
     return true;
 }
@@ -207,7 +207,7 @@ void __cdecl TrueOrdnance_Shutdown() {
         rt::g_ActiveFixDropTankGunSound     = false;
         rt::g_Initialized.store(false, std::memory_order_release);
         rt::SetStatus("shutdown");
-        rt::LogLine(false, "=== TrueOrdnance v1.2.1 shut down cleanly ===");
+        rt::LogLine(false, "=== TrueOrdnance v1.2.2 shut down cleanly ===");
     }
     rt::CloseLogLocked();
     ::LeaveCriticalSection(&rt::g_Lock);

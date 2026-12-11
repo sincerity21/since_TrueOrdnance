@@ -1,8 +1,8 @@
 #include <winver.h>
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,2,1,0
- PRODUCTVERSION 1,2,1,0
+ FILEVERSION 1,2,2,0
+ PRODUCTVERSION 1,2,2,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32
@@ -15,12 +15,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "sincerity2103"
             VALUE "FileDescription",  "TrueOrdnance - Runtime Loadout & Custom Weapon Identity for Ace Combat 7"
-            VALUE "FileVersion",      "1.2.1.0"
+            VALUE "FileVersion",      "1.2.2.0"
             VALUE "InternalName",     "TrueOrdnance.dll"
             VALUE "LegalCopyright",   "Copyright (c) 2026 sincerity2103 (MIT License)"
             VALUE "OriginalFilename", "TrueOrdnance.dll"
             VALUE "ProductName",      "TrueOrdnance"
-            VALUE "ProductVersion",   "1.2.1"
+            VALUE "ProductVersion",   "1.2.2"
             VALUE "Comments",         "UE4SS v3 native hook DLL by sincerity2103"
         END
     END

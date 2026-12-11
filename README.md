@@ -62,7 +62,7 @@ Requires the [UE4SS custom build for Ace Combat 7 (Nexus Mods #2474)](https://ww
    ```
    *(Keep your existing `dwmapi.dll` untouched.)*
 2. Launch the game and inspect `ue4ss\Mods\TrueOrdnance\TrueOrdnance.log` (opened with `_SH_DENYWR` shared read access so you can tail it live while AC7 runs):
-   - Expect `=== TrueOrdnance v1.2.1 active (16 hooks installed) ===` when Loadout Sync + Custom Weapon Identity + FixDropTankGunSound (default on) are enabled (`13` with only Loadout Sync + Fix, `5` with only Identity + Fix, `1` with only `FixDropTankGunSound = 1`, `1` with only `UnlimitedMaxLoadedCount = 1`, `0` if all modules are `0`).
+   - Expect `=== TrueOrdnance v1.2.2 active (16 hooks installed) ===` when Loadout Sync + Custom Weapon Identity + FixDropTankGunSound (default on) are enabled (`13` with only Loadout Sync + Fix, `5` with only Identity + Fix, `1` with only `FixDropTankGunSound = 1`, `1` with only `UnlimitedMaxLoadedCount = 1`, `0` if all modules are `0`).
 
 ### Migrating Configs from `AutoSpw` + `CustomSPW`
 - Copy any drop-in rule packs from `AutoSpw\configs\` / `AutoSpw\Scripts\configs\` (`.ini` and legacy `.lua`) into `TrueOrdnance\configs\` / `TrueOrdnance\Scripts\configs\`.
@@ -78,7 +78,7 @@ Requires the [UE4SS custom build for Ace Combat 7 (Nexus Mods #2474)](https://ww
   - `EnableLoadoutSync = 1` (`0` leaves all 11 Hangar/Viewer/shadow-`PPDT` functions completely unpatched)
   - `EnableCustomWeaponIdentity = 1` (`0` leaves all 3 mission/parts/toast functions completely unpatched)
   - `UnlimitedMaxLoadedCount = 0` (opt-in SPW load-window raise; see `docs/unlimited-max-loaded-count.md`)
-  - `FixDropTankGunSound = 1` (default on; suppresses sticky GUN audio when DropTank is reused for IEWS/ECM/etc.; see `docs/drop-tank-gun-sound.md`)
+  - `FixDropTankGunSound = 1` (default on; after DropTank alt-weapon activate, heals sticky GUN continuous-fire via stock `MachineGunReleased`; see `docs/drop-tank-gun-sound.md`)
 - **`[General]` (live-reloadable via `trueordnance_reload`):** `VerboseLog`, `AlwaysAutoSync`, `DetectBaseSkinSwaps`, `SyncMainWeaponLabel`, `SyncGunWeaponLabel`, `SyncMainWeaponAmmoPreview`, `SyncViewerLabels`, `ScanOnly`, `UseDiskCache`, `BypassSaveDlcValidation`, `AutoRefreshHangarUI`, `SeedHangarPartsFromDurability`, `FixHangarPartsOob`, `RestoreSpecialDonorCdoAfterInit`, `SyncHudWeaponToasts`, `SyncVanillaHudNames`.
 - **`[Aliases]`**, **`[DonorParts]`**, **`[HudOnly]`**, **`[FullIdentity]`** — optional overrides documented inline inside `TrueOrdnance.ini`.
 
@@ -149,6 +149,7 @@ This project and its predecessors were developed with AI assistance:
 - **TrueOrdnance v1.1.1:** **Grok 4.7 (SpaceXAI)** removed the Steam 2022-11-02 timestamp, image-size, and PDB GUID load gate so DRM-free and other `Ace7Game.exe` builds are accepted when the hook prologues still match, and prepared the v1.1.1 release. Grok does not have a GitHub user account, so this work is attributed here and via a `Co-Authored-By:` trailer.
 - **TrueOrdnance v1.2.0:** **Grok Build / Composer** added the opt-in `UnlimitedMaxLoadedCount` module (player SPW `MaxLoadedCount` INT_MAX patch + restore, MP/forced/AI/blacklist stand-down).
 - **TrueOrdnance v1.2.1:** **Grok Build / Composer** added default-on `FixDropTankGunSound` (DropTank alt-weapon sticky GUN continuous-fire loop fix).
+- **TrueOrdnance v1.2.2:** **Grok Build / Composer** fixed `FixDropTankGunSound` CTD (`EXCEPTION_ILLEGAL_INSTRUCTION` from a 15-byte steal that split `mov rdi, rcx`) by using a full 16-byte prologue, and heals sticky GUN audio after an unmodified stock notify via `MachineGunReleased` (WID `0x68` spoof is unsafe — stock jumps straight to epilogue).
 - **Original AutoSpw v1 (pure-Lua release, Nexus #3799):** Developed with AI assistance using **Cursor**.
 - Project direction, design decisions, config authoring, and live in-game verification were directed and performed by **sincerity21**.
 
@@ -156,7 +157,7 @@ This project and its predecessors were developed with AI assistance:
 - **sincerity21 (Fawwaz Shahrom)** — Author / Maintainer ([AutoSpw on Nexus Mods #3799](https://www.nexusmods.com/acecombat7skiesunknown/mods/3799)).
 - **Antigravity (Google DeepMind)** — AI collaborator (reverse-engineering analysis, native C++/Lua implementation, tests, documentation).
 - **Grok 4.7 (SpaceXAI)** — AI collaborator (v1.1.1: drop the executable identity gate and ship the release).
-- **Grok Build / Composer** — AI collaborator (v1.2.0: UnlimitedMaxLoadedCount; v1.2.1: FixDropTankGunSound).
+- **Grok Build / Composer** — AI collaborator (v1.2.0: UnlimitedMaxLoadedCount; v1.2.1–v1.2.2: FixDropTankGunSound).
 - **Cursor** — AI-assisted development tool used for the original AutoSpw v1 Lua release.
 - **kosnag**, **glgen**, and **Rythus** — Creators/maintainers of the [Ace Combat 7 UE4SS custom build (Nexus Mods #2474)](https://www.nexusmods.com/acecombat7skiesunknown/mods/2474).
 - **RE-UE4SS Contributors** — Upstream [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) scripting framework.

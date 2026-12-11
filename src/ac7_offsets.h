@@ -273,9 +273,12 @@ static constexpr u8 kPrologue_UWeaponActivator_Initialize[14] = {
     0x48, 0x8B, 0xEC        // mov rbp, rsp
 };
 
-// 15. UWeaponActivator_NotifyWeaponActivate (0x00884B80, 15 B, RIP-independent)
+// 15. UWeaponActivator_NotifyWeaponActivate (0x00884B80, 16 B, RIP-independent)
 // DropTank / IEWS activate notify — continuous-fire audio skip for WID_droptank only in stock.
-static constexpr u8 kPrologue_UWeaponActivator_NotifyWeaponActivate[15] = {
+// Must steal the full `mov rdi, rcx` (3 B). A 15-byte steal splits it; trampoline then
+// decodes `48 8B` + abs-jump `FF` as `mov rdi, rdi` and executes the jump immediate as
+// code → EXCEPTION_ILLEGAL_INSTRUCTION on every DropTank activate.
+static constexpr u8 kPrologue_UWeaponActivator_NotifyWeaponActivate[16] = {
     0x48, 0x89, 0x5C, 0x24, 0x08, // mov qword ptr [rsp+0x8], rbx
     0x57,                         // push rdi
     0x48, 0x83, 0xEC, 0x20,       // sub rsp, 0x20

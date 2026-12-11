@@ -10,13 +10,14 @@ using namespace ac7;
 hook::Detour g_HookNotifyWeaponActivate;
 
 using FnNotifyWeaponActivate = void (*)(UWeaponActivator* activator, AWeaponBase* weapon, void* third);
+using FnMachineGunReleased   = void (*)(UWeaponActivator* activator);
 
-// Stock 0x00884B80 skips continuous-fire audio only when WeaponID == WID_droptank.
-// Spoofing WeaponID for the whole call would also skip IEWS/ECM registration that
-// runs after the audio call. Instead, temporarily set WeaponNumber to MSL (1) so
-// FUN_008856B0 no-ops continuous start (only 0=GUN and 2=SPW post sounds) while
-// the rest of the notify path still runs with the real WeaponID.
-bool ShouldSuppressDropTankGunAudio(UWeaponActivator* activator, AWeaponBase* weapon) {
+// UWeaponActivator continuous-fire / MG hold flags (verified @ MachineGunReleased 0x00883F80,
+// continuous-fire start 0x008856B0).
+static constexpr std::size_t kActivator_MachineGunPressed      = 0x2A4;
+static constexpr std::size_t kActivator_ContinuousFireGunActive = 0x428;
+
+bool ShouldHealDropTankGunAudio(UWeaponActivator* activator, AWeaponBase* weapon) {
     if (!rt::g_ActiveFixDropTankGunSound || !activator || !weapon) {
         return false;
     }
@@ -24,7 +25,7 @@ bool ShouldSuppressDropTankGunAudio(UWeaponActivator* activator, AWeaponBase* we
         return false;
     }
     if (weapon->WeaponID == kWeaponID_DropTank) {
-        return false; // stock skip already handles real drop tanks
+        return false;
     }
     APlayerPlane* plane = activator->OwnerPlane;
     if (!plane || !IsSafeObject(&plane->Base)) {
@@ -43,25 +44,39 @@ bool ShouldSuppressDropTankGunAudio(UWeaponActivator* activator, AWeaponBase* we
     return weapon->Base.ClassPrivate == static_cast<UStructBase*>(dropClass);
 }
 
-void Detour_NotifyWeaponActivate(UWeaponActivator* activator, AWeaponBase* weapon, void* third) {
-    const auto orig = g_HookNotifyWeaponActivate.Original<FnNotifyWeaponActivate>();
-    if (!ShouldSuppressDropTankGunAudio(activator, weapon)) {
-        orig(activator, weapon, third);
+void HealStickyGunContinuousAudio(UWeaponActivator* activator) {
+    if (!activator || !rt::g_GameBase) {
         return;
     }
+    auto* bytes = reinterpret_cast<u8*>(activator);
+    const u8 cont = bytes[kActivator_ContinuousFireGunActive];
+    const u8 pressed = bytes[kActivator_MachineGunPressed];
+    if (!cont || pressed) {
+        return;
+    }
+    // Stock notify starts GUN continuous-fire for DropTank alt-weapons (WeaponNumber==0).
+    // WID=0x68 spoof is unsafe (je skips straight to epilogue / IEWS registration).
+    // Heal: briefly set pressed and call MachineGunReleased to post stop + clear +0x428.
+    bytes[kActivator_MachineGunPressed] = 1;
+    reinterpret_cast<FnMachineGunReleased>(rt::g_GameBase + 0x00883F80u)(activator);
+}
 
-    const u8 savedNumber = weapon->WeaponNumber;
-    weapon->WeaponNumber = kWeaponNumber_Msl; // neither GUN(0) nor SPW(2) continuous channel
+void Detour_NotifyWeaponActivate(UWeaponActivator* activator, AWeaponBase* weapon, void* third) {
+    const auto orig = g_HookNotifyWeaponActivate.Original<FnNotifyWeaponActivate>();
+    const bool heal = ShouldHealDropTankGunAudio(activator, weapon);
+
     orig(activator, weapon, third);
-    weapon->WeaponNumber = savedNumber;
 
-    if (rt::g_Store.SettingsData.VerboseLog) {
-        ::EnterCriticalSection(&rt::g_Lock);
-        rt::LogLine(true,
-            "FixDropTankGunSound: suppressed continuous-fire start for DropTankWeaponClass payload (wid=%u, restored WeaponNumber=%u)",
-            static_cast<unsigned>(weapon->WeaponID),
-            static_cast<unsigned>(savedNumber));
-        ::LeaveCriticalSection(&rt::g_Lock);
+    if (heal) {
+        HealStickyGunContinuousAudio(activator);
+        if (rt::g_Store.SettingsData.VerboseLog) {
+            ::EnterCriticalSection(&rt::g_Lock);
+            rt::LogLine(true,
+                "FixDropTankGunSound: healed sticky GUN continuous-fire after DropTankWeaponClass activate (wid=%u wnum=%u)",
+                weapon ? static_cast<unsigned>(weapon->WeaponID) : 0u,
+                weapon ? static_cast<unsigned>(weapon->WeaponNumber) : 0u);
+            ::LeaveCriticalSection(&rt::g_Lock);
+        }
     }
 }
 

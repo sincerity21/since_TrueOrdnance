@@ -10,9 +10,9 @@ When the activated payload is **not** `WID_droptank (0x68)`, stock `FUN_00884B80
 
 Module `[Modules] FixDropTankGunSound` (default **1**, restart-gated) installs one detour on `0x00884B80`.
 
-When the activated weapon’s `ClassPrivate` matches `OwnerPlane->DropTankWeaponClass` and `WeaponID != WID_droptank`, the detour temporarily sets `WeaponNumber` to **MSL (1)** for the original call. `FUN_008856B0` only starts continuous audio for GUN (0) or SPW (2), so the sticky GUN loop is skipped while the rest of the notify/register path still runs with the real `WeaponID`.
+When the activated weapon’s `ClassPrivate` matches `OwnerPlane->DropTankWeaponClass` and `WeaponID != WID_droptank`, the detour calls the original notify **unmodified**, then heals sticky GUN continuous-fire state: if activator `+0x428` is set without `MachineGunPressed` (`+0x2A4`), it briefly sets the pressed flag and calls stock `MachineGunReleased` (`0x00883F80`) so the stop event posts and `+0x428` clears.
 
-**Not used:** spoofing `WeaponID` to `0x68` for the whole call — that takes the stock early-out and would also skip IEWS/ECM registration after the audio site.
+**Not used:** spoofing `WeaponID` to `0x68` (stock’s `WID_droptank` branch `je`s straight to the function epilogue, skipping IEWS/ECM registration after the audio site) or spoofing `WeaponNumber` (wrong channel; unnecessary once heal runs). Hook prologue must be **16 bytes** (full `mov rdi, rcx`); a 15-byte steal splits that insn and causes `EXCEPTION_ILLEGAL_INSTRUCTION`.
 
 Real `plwp_droptank` payloads are unchanged (stock `0x68` skip). Real GUN fire is unchanged (does not match `DropTankWeaponClass`).
 
