@@ -1,4 +1,4 @@
-// TrueOrdnance v1.1.1 by sincerity2103 — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
+// TrueOrdnance v1.2.0 by sincerity2103 — Unified Runtime Loadout Sync & Custom Weapon Identity for Ace Combat 7.
 // Self-contained Win64 C++ hook DLL (KERNEL32.dll only, zero UE4SS / Lua C++ ABI coupling).
 
 #include "loadout_sync.h"
@@ -46,11 +46,12 @@ bool __cdecl TrueOrdnance_Init() {
     }
 
     rt::OpenLogLocked();
-    rt::LogLine(false, "=== TrueOrdnance v1.1.1 by sincerity2103 initializing ===");
+    rt::LogLine(false, "=== TrueOrdnance v1.2.0 by sincerity2103 initializing ===");
     rt::LoadAllConfigsLocked();
 
-    rt::g_ActiveLoadoutSync    = rt::g_Store.SettingsData.EnableLoadoutSync;
-    rt::g_ActiveWeaponIdentity = rt::g_Store.SettingsData.EnableCustomWeaponIdentity;
+    rt::g_ActiveLoadoutSync             = rt::g_Store.SettingsData.EnableLoadoutSync;
+    rt::g_ActiveWeaponIdentity          = rt::g_Store.SettingsData.EnableCustomWeaponIdentity;
+    rt::g_ActiveUnlimitedMaxLoadedCount = rt::g_Store.SettingsData.UnlimitedMaxLoadedCount;
 
     if (rt::g_ActiveLoadoutSync) {
         rt::LoadDiskCacheLocked();
@@ -73,11 +74,11 @@ bool __cdecl TrueOrdnance_Init() {
 
     rt::BindNativeHelpers(rt::g_GameBase);
 
-    if (!rt::g_ActiveLoadoutSync && !rt::g_ActiveWeaponIdentity) {
+    if (!rt::g_ActiveLoadoutSync && !rt::g_ActiveWeaponIdentity && !rt::g_ActiveUnlimitedMaxLoadedCount) {
         rt::g_Initialized.store(true, std::memory_order_release);
-        rt::SetStatus("ok: idle (0 hooks installed; both modules disabled)");
-        rt::LogLine(false, "Both [Modules] toggles are 0 — 0 hooks installed.");
-        rt::LogLine(false, "=== TrueOrdnance v1.1.1 active (idle) ===");
+        rt::SetStatus("ok: idle (0 hooks installed; all modules disabled)");
+        rt::LogLine(false, "All [Modules] toggles are 0 — 0 hooks installed.");
+        rt::LogLine(false, "=== TrueOrdnance v1.2.0 active (idle) ===");
         ::LeaveCriticalSection(&rt::g_Lock);
         return true;
     }
@@ -93,20 +94,23 @@ bool __cdecl TrueOrdnance_Init() {
     int installedCount = 0;
     bool ok = true;
 
-    // Shared DataTable reload hook (installed whenever either module is active).
-    if (!g_HookLoadDataTables.Install(
-            rt::g_Pool,
-            rt::g_GameBase + rva::UGameDataManager_LoadDataTables,
-            reinterpret_cast<void*>(&Detour_UGameDataManager_LoadDataTables),
-            kPrologue_UGameDataManager_LoadDataTables,
-            sizeof(kPrologue_UGameDataManager_LoadDataTables))) {
-        rt::LogLine(false, "ERROR: Shared hook UGameDataManager_LoadDataTables (0x%08X) install failed.",
-            rva::UGameDataManager_LoadDataTables);
-        ok = false;
-    } else {
-        ++installedCount;
-        rt::LogLine(false, "Installed Shared (1 hook): UGameDataManager_LoadDataTables (0x%08X).",
-            rva::UGameDataManager_LoadDataTables);
+    // Shared DataTable reload hook: LoadoutSync and/or WeaponIdentity (not Unlimited alone).
+    const bool needSharedLoadTables = rt::g_ActiveLoadoutSync || rt::g_ActiveWeaponIdentity;
+    if (needSharedLoadTables) {
+        if (!g_HookLoadDataTables.Install(
+                rt::g_Pool,
+                rt::g_GameBase + rva::UGameDataManager_LoadDataTables,
+                reinterpret_cast<void*>(&Detour_UGameDataManager_LoadDataTables),
+                kPrologue_UGameDataManager_LoadDataTables,
+                sizeof(kPrologue_UGameDataManager_LoadDataTables))) {
+            rt::LogLine(false, "ERROR: Shared hook UGameDataManager_LoadDataTables (0x%08X) install failed.",
+                rva::UGameDataManager_LoadDataTables);
+            ok = false;
+        } else {
+            ++installedCount;
+            rt::LogLine(false, "Installed Shared (1 hook): UGameDataManager_LoadDataTables (0x%08X).",
+                rva::UGameDataManager_LoadDataTables);
+        }
     }
 
     if (ok && rt::g_ActiveLoadoutSync) {
@@ -128,7 +132,17 @@ bool __cdecl TrueOrdnance_Init() {
             installedCount += n;
         }
     } else if (!rt::g_ActiveWeaponIdentity) {
-        rt::LogLine(false, "Skipped WeaponIdentity (EnableCustomWeaponIdentity = 0; 3 functions left untouched).");
+        if (rt::g_ActiveUnlimitedMaxLoadedCount) {
+            // Unlimited alone (or LoadoutSync + Unlimited): Install Init only — MaxLoadedCount lives in shared detour.
+            const int n = weapon_identity::InstallActivatorInitHookLocked();
+            if (n < 0) {
+                ok = false;
+            } else {
+                installedCount += n;
+            }
+        } else {
+            rt::LogLine(false, "Skipped WeaponIdentity (EnableCustomWeaponIdentity = 0; 3 functions left untouched).");
+        }
     }
 
     if (!ok) {
@@ -155,7 +169,7 @@ bool __cdecl TrueOrdnance_Init() {
 
     rt::g_Initialized.store(true, std::memory_order_release);
     rt::SetStatus("ok: active (%d hooks installed)", installedCount);
-    rt::LogLine(false, "=== TrueOrdnance v1.1.1 active (%d hooks installed) ===", installedCount);
+    rt::LogLine(false, "=== TrueOrdnance v1.2.0 active (%d hooks installed) ===", installedCount);
     ::LeaveCriticalSection(&rt::g_Lock);
     return true;
 }
@@ -171,11 +185,12 @@ void __cdecl TrueOrdnance_Shutdown() {
         g_HookLoadDataTables.Remove();
         rt::g_Pool.Destroy();
         rt::g_PwdtIndex.Clear();
-        rt::g_ActiveLoadoutSync    = false;
-        rt::g_ActiveWeaponIdentity = false;
+        rt::g_ActiveLoadoutSync             = false;
+        rt::g_ActiveWeaponIdentity          = false;
+        rt::g_ActiveUnlimitedMaxLoadedCount = false;
         rt::g_Initialized.store(false, std::memory_order_release);
         rt::SetStatus("shutdown");
-        rt::LogLine(false, "=== TrueOrdnance v1.1.1 shut down cleanly ===");
+        rt::LogLine(false, "=== TrueOrdnance v1.2.0 shut down cleanly ===");
     }
     rt::CloseLogLocked();
     ::LeaveCriticalSection(&rt::g_Lock);
@@ -190,13 +205,16 @@ bool __cdecl TrueOrdnance_Reload() {
     rt::LoadAllConfigsLocked();
 
     if (rt::g_Store.SettingsData.EnableLoadoutSync != rt::g_ActiveLoadoutSync
-        || rt::g_Store.SettingsData.EnableCustomWeaponIdentity != rt::g_ActiveWeaponIdentity) {
+        || rt::g_Store.SettingsData.EnableCustomWeaponIdentity != rt::g_ActiveWeaponIdentity
+        || rt::g_Store.SettingsData.UnlimitedMaxLoadedCount != rt::g_ActiveUnlimitedMaxLoadedCount) {
         rt::LogLine(false,
-            "NOTE: [Modules] toggles changed in TrueOrdnance.ini (active: LoadoutSync=%d CustomWeaponIdentity=%d; file: %d / %d) — restart Ace Combat 7 to change installed hooks.",
+            "NOTE: [Modules] toggles changed in TrueOrdnance.ini (active: LoadoutSync=%d CustomWeaponIdentity=%d UnlimitedMaxLoadedCount=%d; file: %d / %d / %d) — restart Ace Combat 7 to change installed hooks.",
             rt::g_ActiveLoadoutSync ? 1 : 0,
             rt::g_ActiveWeaponIdentity ? 1 : 0,
+            rt::g_ActiveUnlimitedMaxLoadedCount ? 1 : 0,
             rt::g_Store.SettingsData.EnableLoadoutSync ? 1 : 0,
-            rt::g_Store.SettingsData.EnableCustomWeaponIdentity ? 1 : 0);
+            rt::g_Store.SettingsData.EnableCustomWeaponIdentity ? 1 : 0,
+            rt::g_Store.SettingsData.UnlimitedMaxLoadedCount ? 1 : 0);
     }
 
     if (rt::g_ActiveLoadoutSync) {

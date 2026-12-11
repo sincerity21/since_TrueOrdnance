@@ -89,6 +89,7 @@ namespace rva {
     // Globals.
     static constexpr u32 g_GameDataManager                     = 0x03A59B20u;
     static constexpr u32 g_PartsWeaponCategoryTable            = 0x03A6E7F0u;
+    static constexpr u32 g_Engine                              = 0x03CBBC28u; // UEngine*
 
     // Return-address bypass ranges for save-data unlock and DLC validation so
     // per-skin virtual overrides never break unlock records or reset owned sets.
@@ -100,6 +101,43 @@ namespace rva {
     static constexpr u32 DlcValidate2_End                      = 0x004F09C3u;
     static constexpr u32 DlcValidate3_Begin                    = 0x004F0B05u;
     static constexpr u32 DlcValidate3_End                      = 0x004F0FD1u;
+}
+
+// UEngine / UGameViewportClient / UWorld offsets for standalone vs online MP detection
+// (ported from UniversalPSM; NetDriver non-null => online multiplayer).
+static constexpr std::size_t kEngine_GameViewport      = 0x0720; // UGameViewportClient*
+static constexpr std::size_t kViewport_VtblGetWorld    = 0x0138; // UWorld* (__fastcall*)(UGameViewportClient*)
+static constexpr std::size_t kWorld_NetDriver          = 0x0038; // UNetDriver* (non-null in online MP)
+static constexpr std::size_t kWeaponBase_MaxLoadedCount = 0x44C; // AWeaponBase::MaxLoadedCount (i32)
+
+// Returns true when UWorld has an active UNetDriver* (online multiplayer client or listen server).
+inline bool IsOnlineMultiplayerWorld(const u8* gameBase) {
+    if (!gameBase) {
+        return false;
+    }
+    const auto* engine = *reinterpret_cast<const u8* const*>(gameBase + rva::g_Engine);
+    if (!engine) {
+        return false;
+    }
+    auto* viewport = *reinterpret_cast<void* const*>(engine + kEngine_GameViewport);
+    if (!viewport) {
+        return false;
+    }
+    void** vtbl = *reinterpret_cast<void***>(viewport);
+    if (!vtbl) {
+        return false;
+    }
+    using FnViewportGetWorld = void* (*)(void*);
+    const auto fnGetWorld = reinterpret_cast<FnViewportGetWorld>(vtbl[kViewport_VtblGetWorld / sizeof(void*)]);
+    if (!fnGetWorld) {
+        return false;
+    }
+    const auto* world = static_cast<const u8*>(fnGetWorld(viewport));
+    if (!world) {
+        return false;
+    }
+    const void* netDriver = *reinterpret_cast<void* const*>(world + kWorld_NetDriver);
+    return netDriver != nullptr;
 }
 
 // Exact instruction-aligned prologue bytes (verified against Steam Ace7Game.exe 2022-11-02).
@@ -532,8 +570,11 @@ struct AWeaponBase {
     UObjectHeader Base;
     u8            Pad28[0x3B0 - 0x28];
     u8            WeaponID; // EWeaponID (uint8)
+    u8            Pad3B1[0x44C - 0x3B1];
+    i32           MaxLoadedCount;
 };
 static_assert(offsetof(AWeaponBase, WeaponID) == 0x3B0, "AWeaponBase::WeaponID");
+static_assert(offsetof(AWeaponBase, MaxLoadedCount) == 0x44C, "AWeaponBase::MaxLoadedCount");
 
 struct UNimbusGameInstance {
     UObjectHeader Base;

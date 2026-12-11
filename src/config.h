@@ -853,10 +853,87 @@ inline std::string ResolveHudNameOverrideToken(
     return ret({}, "none");
 }
 
+// Returns true when `aliasLower` is listed in UnlimitedMaxLoadedCountBlacklistAliases.
+inline bool IsUnlimitedMaxLoadedCountBlacklistedAlias(
+    const std::string& aliasLower,
+    const std::unordered_set<std::string>& aliases)
+{
+    return !aliasLower.empty() && aliases.count(aliasLower) != 0;
+}
+
+// Returns true when normalized Blueprint short name begins with any listed prefix.
+inline bool IsUnlimitedMaxLoadedCountBlacklistedPrefix(
+    const std::string& rawClassName,
+    const std::unordered_set<std::string>& prefixes)
+{
+    if (prefixes.empty()) {
+        return false;
+    }
+    const std::string norm = NormalizeClassShortName(rawClassName);
+    if (norm.empty()) {
+        return false;
+    }
+    for (const std::string& prefix : prefixes) {
+        if (!prefix.empty() && norm.compare(0, prefix.size(), prefix) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Resolves a weapon alias token from a Blueprint class short name (ManualAliases → PWDT
+// plwp_ prefix → optional CDO WeaponID → PWDT string). Used by UnlimitedMaxLoadedCount blacklist.
+inline std::string AliasFromClassShortName(
+    const std::string& rawClassName,
+    const std::unordered_map<std::string, std::string>& manualAliases,
+    const PwdtIndex& pwdt,
+    i32 cdoWeaponId = -1)
+{
+    const std::string norm = NormalizeClassShortName(rawClassName);
+    if (!norm.empty()) {
+        const std::string alias = MatchLongestPrefixKey(norm, manualAliases, true);
+        if (!alias.empty()) {
+            return alias;
+        }
+    }
+    if (norm.compare(0, 5, "plwp_") == 0) {
+        const std::string body = norm.substr(5);
+        std::vector<std::string> parts;
+        std::stringstream ss(body);
+        std::string part;
+        while (std::getline(ss, part, '_')) {
+            if (!part.empty()) {
+                parts.push_back(part);
+            }
+        }
+        for (std::size_t count = parts.size(); count >= 1; --count) {
+            std::string cand;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (i > 0) {
+                    cand.push_back('_');
+                }
+                cand += parts[i];
+            }
+            auto pit = pwdt.StringToId.find(cand);
+            if (pit != pwdt.StringToId.end()) {
+                return cand;
+            }
+        }
+    }
+    if (cdoWeaponId >= 0 && cdoWeaponId != ac7::kWeaponID_None) {
+        auto wit = pwdt.IdToString.find(cdoWeaponId);
+        if (wit != pwdt.IdToString.end() && !wit->second.empty()) {
+            return wit->second;
+        }
+    }
+    return {};
+}
+
 struct Settings {
     // [Modules] (startup-gated: skips hooking disabled subsystem entirely; restart AC7 to change).
     bool EnableLoadoutSync               = true;
     bool EnableCustomWeaponIdentity      = true;
+    bool UnlimitedMaxLoadedCount         = false; // OFF by default; restart required
 
     // [General] — shared.
     bool VerboseLog                      = true;
@@ -893,6 +970,10 @@ struct ConfigStore {
     std::unordered_set<std::string> HudOnlyWeapons;
     std::unordered_set<std::string> ForceFullIdentityWeapons;
 
+    // UnlimitedMaxLoadedCount blacklist (trim+lowercase; disabled 0/false/off entries are omitted).
+    std::unordered_set<std::string> UnlimitedMaxLoadedCountBlacklistAliases;
+    std::unordered_set<std::string> UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes;
+
     // Runtime & disk-cached discoveries keyed by PlaneID / (PlaneID, SkinNo).
     std::unordered_map<i32, BaseSlotCache> BaseSlots;
     std::unordered_map<u64, DiscoveredLoadout> Discovered;
@@ -905,6 +986,8 @@ struct ConfigStore {
         DonorPartsOverrides.clear();
         HudOnlyWeapons.clear();
         ForceFullIdentityWeapons.clear();
+        UnlimitedMaxLoadedCountBlacklistAliases.clear();
+        UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes.clear();
     }
 
     void ClearCache() {
@@ -960,6 +1043,26 @@ struct ConfigStore {
                     SettingsData.EnableLoadoutSync = ParseBoolValue(val, SettingsData.EnableLoadoutSync);
                 } else if (key == "enablecustomweaponidentity") {
                     SettingsData.EnableCustomWeaponIdentity = ParseBoolValue(val, SettingsData.EnableCustomWeaponIdentity);
+                } else if (key == "unlimitedmaxloadedcount") {
+                    SettingsData.UnlimitedMaxLoadedCount = ParseBoolValue(val, SettingsData.UnlimitedMaxLoadedCount);
+                }
+            } else if (section == "unlimitedmaxloadedcountblacklistaliases") {
+                const std::string tok = ToLowerAscii(Trim(key));
+                if (!tok.empty()) {
+                    if (ParseBoolValue(val, true)) {
+                        UnlimitedMaxLoadedCountBlacklistAliases.insert(tok);
+                    } else {
+                        UnlimitedMaxLoadedCountBlacklistAliases.erase(tok);
+                    }
+                }
+            } else if (section == "unlimitedmaxloadedcountblacklistblueprintprefixes") {
+                const std::string tok = ToLowerAscii(Trim(key));
+                if (!tok.empty()) {
+                    if (ParseBoolValue(val, true)) {
+                        UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes.insert(tok);
+                    } else {
+                        UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes.erase(tok);
+                    }
                 }
             } else if (section == "general" || section.empty()) {
                 if (key == "verboselog" || key == "verboselogging") {
@@ -1071,7 +1174,9 @@ struct ConfigStore {
                 const std::string hdr = Trim(line.substr(1, line.size() - 2));
                 currentSection = ToLowerAscii(hdr);
                 if (currentSection == "general" || currentSection == "aliases" || currentSection == "modules"
-                    || currentSection == "donorparts" || currentSection == "hudonly" || currentSection == "fullidentity") {
+                    || currentSection == "donorparts" || currentSection == "hudonly" || currentSection == "fullidentity"
+                    || currentSection == "unlimitedmaxloadedcountblacklistaliases"
+                    || currentSection == "unlimitedmaxloadedcountblacklistblueprintprefixes") {
                     continue;
                 }
                 cur = LoadoutRule{};

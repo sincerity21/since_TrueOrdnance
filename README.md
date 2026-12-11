@@ -2,7 +2,7 @@
 
 Self-contained Win64 C++ runtime mod (with thin UE4SS v3 Lua shim) for *Ace Combat 7: Skies Unknown* (Steam build `2022-11-02T13:45:50Z`, PDB GUID `BFEE1AE9FC774087834E9CCE6D7D07CA-1`).
 
-**TrueOrdnance** unifies **AutoSpw** ([Nexus Mods #3799](https://www.nexusmods.com/acecombat7skiesunknown/mods/3799)) and **CustomSPW** into a single `KERNEL32.dll`-only hook DLL (`15` hooks total, zero `UE4SS.dll` / `lua*.lib` ABI coupling) that keeps **Hangar, Aircraft/VR Viewer, Upgrade Parts, Mission Sorties, HUD labels, and Weapon Toasts** synchronized to every aircraft's true `GUN`, `MSL`, and `SPW` — vanilla or custom (`WeaponID` `35..99`), per-plane or per-skin — with **zero offline `.pak` scanning**, **zero `.uasset` enum edits**, and **zero live `UDataTable` mutation**.
+**TrueOrdnance** unifies **AutoSpw** ([Nexus Mods #3799](https://www.nexusmods.com/acecombat7skiesunknown/mods/3799)) and **CustomSPW** into a single `KERNEL32.dll`-only hook DLL (up to `15` hooks total, zero `UE4SS.dll` / `lua*.lib` ABI coupling) that keeps **Hangar, Aircraft/VR Viewer, Upgrade Parts, Mission Sorties, HUD labels, and Weapon Toasts** synchronized to every aircraft's true `GUN`, `MSL`, and `SPW` — vanilla or custom (`WeaponID` `35..99`), per-plane or per-skin — with **zero offline `.pak` scanning**, **zero `.uasset` enum edits**, and **zero live `UDataTable` mutation**.
 
 ---
 
@@ -30,7 +30,12 @@ Self-contained Win64 C++ runtime mod (with thin UE4SS v3 Lua shim) for *Ace Comb
 - **In-mission HUD weapon name sync (`SyncVanillaHudNames`, zero extra hooks):** After `UWeaponActivator::Initialize` populates `CachedWeaponNames[0..2]` (`+0x430`), optionally updates the cached HUD short label via `LocalizedTextManager_FindString` (`tableIndex = 0`, skipping missing/`(DUMMY)` entries and `tgtp`) **without** altering Blueprint CDO `WeaponID`s, firing logic, reticles, or damage. `0` = off; `1` (**default**) = explicit `[Aliases]` / `aliases_manual.lua` or INI/Lua rule overrides (`SpWeaponID1..3`, `GunWeaponID`, `MainWeaponID`); `2` = explicit plus automatic non-stock addon `PPDT` vanilla mismatch on SPW (e.g. `plwp_gplsl_crvs` on a `WID_mgp` donor showing `PLSL` instead of `MGP`, while skipping stock `plwp_<donor>_*` swap mods).
 
 ### 3. Shared DataTable Reload (`0x004F7FB0`, `1` hook)
-- Installed whenever either `[Modules]` toggle is `1`. On `UGameDataManager::LoadDataTables`, rebuilds the shared live `PwdtIndex`, retires stale shadow `PPDT` rows, and re-seeds `g_PartsWeaponCategoryTable[35..99]`.
+- Installed whenever `EnableLoadoutSync` or `EnableCustomWeaponIdentity` is `1` (not for UnlimitedMaxLoadedCount alone). On `UGameDataManager::LoadDataTables`, rebuilds the shared live `PwdtIndex`, retires stale shadow `PPDT` rows, and re-seeds `g_PartsWeaponCategoryTable[35..99]`.
+
+### 4. UnlimitedMaxLoadedCount (`UnlimitedMaxLoadedCount = 1`, opt-in, OFF by default)
+- Shares `UWeaponActivator::Initialize` (`0x00882E40`): for every selected player SPW slot (`0..2`), temporarily writes `INT_MAX` to the SPW CDO `MaxLoadedCount` (`+0x44C`) before the original call and restores it immediately after (scoped guard). Native group clamp at `group+0x10` stays; ammo / `SpWeaponLoadCount` are untouched.
+- Stands down for GUN/MSL, forced mission weapons, AI, online multiplayer (`UWorld::NetDriver != nullptr`), and blacklist hits (`[UnlimitedMaxLoadedCountBlacklistAliases]` / `[UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes]`).
+- Hook counts: Unlimited alone = `1`; Loadout Sync + Unlimited = `13`; Custom Identity + Unlimited = still `4`; all modules = still `15`.
 
 ---
 
@@ -57,7 +62,7 @@ Requires the [UE4SS custom build for Ace Combat 7 (Nexus Mods #2474)](https://ww
    ```
    *(Keep your existing `dwmapi.dll` untouched.)*
 2. Launch the game and inspect `ue4ss\Mods\TrueOrdnance\TrueOrdnance.log` (opened with `_SH_DENYWR` shared read access so you can tail it live while AC7 runs):
-   - Expect `=== TrueOrdnance v1.1.1 active (15 hooks installed) ===` when both modules are enabled (`12` with only `EnableLoadoutSync = 1`, `4` with only `EnableCustomWeaponIdentity = 1`, `0` if both are `0`).
+   - Expect `=== TrueOrdnance v1.2.0 active (15 hooks installed) ===` when Loadout Sync + Custom Weapon Identity are enabled (`12` with only `EnableLoadoutSync = 1`, `4` with only `EnableCustomWeaponIdentity = 1`, `1` with only `UnlimitedMaxLoadedCount = 1`, `13` with Loadout Sync + Unlimited, `0` if all modules are `0`).
 
 ### Migrating Configs from `AutoSpw` + `CustomSPW`
 - Copy any drop-in rule packs from `AutoSpw\configs\` / `AutoSpw\Scripts\configs\` (`.ini` and legacy `.lua`) into `TrueOrdnance\configs\` / `TrueOrdnance\Scripts\configs\`.
@@ -140,6 +145,7 @@ build.bat path\to\reference_image.bin
 This project and its predecessors were developed with AI assistance:
 - **TrueOrdnance (`v1.1.1`), AutoSpw v2, and CustomSPW:** Developed in collaboration with **Antigravity (Google DeepMind)** — assisted with clean-room static analysis of *Ace Combat 7*'s `EWeaponID`, `AHangarManager`, `FSkinDataTable`, `UGameDataManager`, `UHangarStatusWidget`, `UWeaponActivator`, `UPartsManager`, and `UHUDMessageWidget` code paths, modular C++ / trampoline implementation (`src/`), thin Lua compatibility shim (`Scripts/main.lua`), offline tests (`tests/test_core.cpp`), and documentation. Because the AI assistant does not have a GitHub user account and cannot be added as a repository collaborator, collaboration is attributed here and via `Co-Authored-By:` trailers in commit history.
 - **TrueOrdnance v1.1.1:** **Grok 4.7 (SpaceXAI)** removed the Steam 2022-11-02 timestamp, image-size, and PDB GUID load gate so DRM-free and other `Ace7Game.exe` builds are accepted when the hook prologues still match, and prepared the v1.1.1 release. Grok does not have a GitHub user account, so this work is attributed here and via a `Co-Authored-By:` trailer.
+- **TrueOrdnance v1.2.0:** **Grok Build / Composer** added the opt-in `UnlimitedMaxLoadedCount` module (player SPW `MaxLoadedCount` INT_MAX patch + restore, MP/forced/AI/blacklist stand-down).
 - **Original AutoSpw v1 (pure-Lua release, Nexus #3799):** Developed with AI assistance using **Cursor**.
 - Project direction, design decisions, config authoring, and live in-game verification were directed and performed by **sincerity21**.
 
@@ -147,6 +153,7 @@ This project and its predecessors were developed with AI assistance:
 - **sincerity21 (Fawwaz Shahrom)** — Author / Maintainer ([AutoSpw on Nexus Mods #3799](https://www.nexusmods.com/acecombat7skiesunknown/mods/3799)).
 - **Antigravity (Google DeepMind)** — AI collaborator (reverse-engineering analysis, native C++/Lua implementation, tests, documentation).
 - **Grok 4.7 (SpaceXAI)** — AI collaborator (v1.1.1: drop the executable identity gate and ship the release).
+- **Grok Build / Composer** — AI collaborator (v1.2.0: UnlimitedMaxLoadedCount).
 - **Cursor** — AI-assisted development tool used for the original AutoSpw v1 Lua release.
 - **kosnag**, **glgen**, and **Rythus** — Creators/maintainers of the [Ace Combat 7 UE4SS custom build (Nexus Mods #2474)](https://www.nexusmods.com/acecombat7skiesunknown/mods/2474).
 - **RE-UE4SS Contributors** — Upstream [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) scripting framework.

@@ -2,6 +2,7 @@
 #include "loadout_sync.h"
 #include "runtime.h"
 
+#include <climits>
 #include <cstring>
 #include <string>
 #include <unordered_map>
@@ -287,6 +288,34 @@ void SyncCachedHudWeaponNames(
     }
 }
 
+// Scoped restore of AWeaponBase::MaxLoadedCount — independent of WeaponID restore paths.
+struct MaxLoadedCountGuard {
+    AWeaponBase* cdo;
+    i32          saved;
+    bool         armed;
+
+    MaxLoadedCountGuard() : cdo(nullptr), saved(0), armed(false) {}
+
+    void Arm(AWeaponBase* target) {
+        if (!target) {
+            return;
+        }
+        cdo = target;
+        saved = target->MaxLoadedCount;
+        target->MaxLoadedCount = INT_MAX;
+        armed = true;
+    }
+
+    ~MaxLoadedCountGuard() {
+        if (armed && cdo) {
+            cdo->MaxLoadedCount = saved;
+        }
+    }
+
+    MaxLoadedCountGuard(const MaxLoadedCountGuard&) = delete;
+    MaxLoadedCountGuard& operator=(const MaxLoadedCountGuard&) = delete;
+};
+
 void Detour_UWeaponActivator_Initialize(UWeaponActivator* self, i32 selectedSpWeaponIndex) {
     AWeaponBase* touchedCdo = nullptr;
     u8 restoreWeaponId = kWeaponID_None;
@@ -294,9 +323,12 @@ void Detour_UWeaponActivator_Initialize(UWeaponActivator* self, i32 selectedSpWe
     APlayerPlane* localPlayerPlane = nullptr;
     bool forcedSpwActive = false;
     i32 effectiveSpwDtWid = -1;
+    AWeaponBase* unlimitedCdo = nullptr;
+    UClassBase* unlimitedSpwClass = nullptr;
+    bool unlimitedEligible = false;
 
     if (self && self->OwnerPrivate && selectedSpWeaponIndex >= 0 && selectedSpWeaponIndex <= 2
-        && rt::g_FnPlayerPlaneClass && rt::g_FnGetPlaneSpWeaponID) {
+        && rt::g_FnPlayerPlaneClass) {
         if (IsAObject(self->OwnerPrivate, rt::g_FnPlayerPlaneClass())) {
             auto* ownerPlane = reinterpret_cast<APlayerPlane*>(self->OwnerPrivate);
             using IsPlayerControlledFn = bool (*)(APlayerPlane*);
@@ -307,7 +339,20 @@ void Detour_UWeaponActivator_Initialize(UWeaponActivator* self, i32 selectedSpWe
                 localPlayerPlane = ownerPlane;
                 forcedSpwActive = IsForcedMissionSpWeaponActive(ownerPlane);
             }
-            if (isPlayer && !forcedSpwActive) {
+
+            // UnlimitedMaxLoadedCount: player SPW slots only; never GUN/MSL/AI/forced/online MP.
+            if (rt::g_ActiveUnlimitedMaxLoadedCount && isPlayer && !forcedSpwActive
+                && !IsOnlineMultiplayerWorld(rt::g_GameBase)) {
+                UClassBase* spwClass = GetSlotWeaponClass(self, selectedSpWeaponIndex);
+                AWeaponBase* cdo = GetOrCreateWeaponCdo(spwClass);
+                if (spwClass && cdo) {
+                    unlimitedSpwClass = spwClass;
+                    unlimitedCdo = cdo;
+                    unlimitedEligible = true;
+                }
+            }
+
+            if (rt::g_ActiveWeaponIdentity && isPlayer && !forcedSpwActive && rt::g_FnGetPlaneSpWeaponID) {
                 UClassBase* spwClass = GetSlotWeaponClass(self, selectedSpWeaponIndex);
                 AWeaponBase* cdo = GetOrCreateWeaponCdo(spwClass);
                 if (spwClass && cdo) {
@@ -374,7 +419,41 @@ void Detour_UWeaponActivator_Initialize(UWeaponActivator* self, i32 selectedSpWe
         }
     }
 
-    g_HookActivatorInit.Original<FnActivatorInit>()(self, selectedSpWeaponIndex);
+    // Blacklist check under lock (snapshot), then Arm / original / restore without holding the lock.
+    // Scoped guard restores MaxLoadedCount immediately after original, independent of WeaponID paths.
+    {
+        MaxLoadedCountGuard maxLoadedGuard;
+        if (unlimitedEligible && unlimitedCdo && unlimitedSpwClass) {
+            bool blacklisted = false;
+            const std::string className = rt::ReadObjectNameLower(&unlimitedSpwClass->Base);
+            const i32 cdoWid = static_cast<i32>(unlimitedCdo->WeaponID);
+            ::EnterCriticalSection(&rt::g_Lock);
+            rt::EnsurePwdtIndexLocked(false);
+            const std::string alias = cfg::AliasFromClassShortName(
+                className, rt::g_Store.ManualAliases, rt::g_PwdtIndex, cdoWid);
+            blacklisted = cfg::IsUnlimitedMaxLoadedCountBlacklistedAlias(
+                    alias, rt::g_Store.UnlimitedMaxLoadedCountBlacklistAliases)
+                || cfg::IsUnlimitedMaxLoadedCountBlacklistedPrefix(
+                    className, rt::g_Store.UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes);
+            if (!blacklisted) {
+                rt::LogLine(true, "UnlimitedMaxLoadedCount: arming CDO=%p slot=%d alias=%s class=%s (saved=%d)",
+                    static_cast<void*>(unlimitedCdo), selectedSpWeaponIndex,
+                    alias.empty() ? "?" : alias.c_str(),
+                    className.empty() ? "?" : className.c_str(),
+                    unlimitedCdo->MaxLoadedCount);
+            } else {
+                rt::LogLine(true, "UnlimitedMaxLoadedCount: blacklist skip CDO=%p slot=%d alias=%s class=%s",
+                    static_cast<void*>(unlimitedCdo), selectedSpWeaponIndex,
+                    alias.empty() ? "?" : alias.c_str(),
+                    className.empty() ? "?" : className.c_str());
+            }
+            ::LeaveCriticalSection(&rt::g_Lock);
+            if (!blacklisted) {
+                maxLoadedGuard.Arm(unlimitedCdo);
+            }
+        }
+        g_HookActivatorInit.Original<FnActivatorInit>()(self, selectedSpWeaponIndex);
+    }
 
     if (bRestoreAfterInit && touchedCdo && IsVanillaOrChildWeaponID(restoreWeaponId)) {
         touchedCdo->WeaponID = restoreWeaponId;
@@ -384,7 +463,7 @@ void Detour_UWeaponActivator_Initialize(UWeaponActivator* self, i32 selectedSpWe
         ::LeaveCriticalSection(&rt::g_Lock);
     }
 
-    if (localPlayerPlane) {
+    if (rt::g_ActiveWeaponIdentity && localPlayerPlane) {
         SyncCachedHudWeaponNames(self, localPlayerPlane, selectedSpWeaponIndex, effectiveSpwDtWid, forcedSpwActive);
     }
 }
@@ -475,6 +554,22 @@ void OnConfigReloadedLocked() {
         }
     }
     TrySeedPartsTableLocked("Reload");
+}
+
+int InstallActivatorInitHookLocked() {
+    std::uint8_t* base = rt::g_GameBase;
+    const bool okInit = g_HookActivatorInit.Install(
+        rt::g_Pool, base + rva::UWeaponActivator_Initialize,
+        reinterpret_cast<void*>(&Detour_UWeaponActivator_Initialize),
+        kPrologue_UWeaponActivator_Initialize, sizeof(kPrologue_UWeaponActivator_Initialize));
+    if (!okInit) {
+        rt::LogLine(false, "ERROR: UnlimitedMaxLoadedCount hook install failed (UWeaponActivator_Initialize).");
+        return -1;
+    }
+    rt::LogLine(false,
+        "Installed UnlimitedMaxLoadedCount (1 hook): UWeaponActivator_Initialize (0x%08X).",
+        rva::UWeaponActivator_Initialize);
+    return 1;
 }
 
 int InstallHooksLocked() {

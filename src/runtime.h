@@ -38,6 +38,7 @@ extern std::atomic<bool> g_Initialized;
 // Startup-captured [Modules] flags (immutable until restart).
 extern bool              g_ActiveLoadoutSync;
 extern bool              g_ActiveWeaponIdentity;
+extern bool              g_ActiveUnlimitedMaxLoadedCount;
 
 extern std::wstring      g_ModDir;
 extern std::wstring      g_MainIniPath;

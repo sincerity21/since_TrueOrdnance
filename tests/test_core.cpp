@@ -5,6 +5,7 @@
 #include "../src/config.h"
 #include "../src/trampoline.h"
 
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -187,6 +188,7 @@ void TestLoadoutSyncAndCache() {
     cfg::ConfigStore store;
     CHECK(store.SettingsData.EnableLoadoutSync);
     CHECK(store.SettingsData.EnableCustomWeaponIdentity);
+    CHECK(!store.SettingsData.UnlimitedMaxLoadedCount); // OFF by default
     CHECK(store.SettingsData.SyncHudWeaponToasts);
 
     int invalidDonors = 0;
@@ -194,6 +196,7 @@ void TestLoadoutSyncAndCache() {
         "[Modules]\n"
         "EnableLoadoutSync = 1\n"
         "EnableCustomWeaponIdentity = 0\n"
+        "UnlimitedMaxLoadedCount = 0\n"
         "\n"
         "[General]\n"
         "AlwaysAutoSync = 1\n"
@@ -225,6 +228,7 @@ void TestLoadoutSyncAndCache() {
     store.ParseMainIniStream(mainIni, &invalidDonors);
     CHECK(store.SettingsData.EnableLoadoutSync);
     CHECK(!store.SettingsData.EnableCustomWeaponIdentity);
+    CHECK(!store.SettingsData.UnlimitedMaxLoadedCount);
     CHECK(store.SettingsData.AlwaysAutoSync);
     CHECK(!store.SettingsData.VerboseLog);
     CHECK(store.SettingsData.SeedHangarPartsFromDurability);
@@ -249,10 +253,12 @@ void TestLoadoutSyncAndCache() {
             "[Modules]\n"
             "EnableLoadoutSync = 0\n"
             "EnableCustomWeaponIdentity = 1\n"
+            "UnlimitedMaxLoadedCount = 1\n"
         );
         CHECK(store.ParseRuleIniStream(ruleMod, "mod_attempt.ini", "mod_attempt.ini", false) == 0);
         CHECK(store.SettingsData.EnableLoadoutSync);
         CHECK(!store.SettingsData.EnableCustomWeaponIdentity);
+        CHECK(!store.SettingsData.UnlimitedMaxLoadedCount);
     }
 
     // Per-field layering (`All` + `~All` + `SkinSlot` + discovery).
@@ -627,6 +633,141 @@ void TestWeaponIdentityAndToasts() {
     CHECK(uniq.size() == 15);
 }
 
+void TestUnlimitedMaxLoadedCount() {
+    // Default OFF; both blacklist section names; case-insensitive; disabled entries; duplicate normalization.
+    {
+        cfg::ConfigStore st;
+        CHECK(!st.SettingsData.UnlimitedMaxLoadedCount);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistAliases.empty());
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes.empty());
+
+        std::istringstream ini(
+            "[Modules]\n"
+            "UnlimitedMaxLoadedCount = 1\n"
+            "\n"
+            "[UnlimitedMaxLoadedCountBlacklistAliases]\n"
+            "XSDB = 1\n"
+            "Sod = true\n"
+            "lacm = 1\n"
+            "lacm = 1\n"
+            "disabled_tok = 0\n"
+            "off_tok = false\n"
+            "\n"
+            "[UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes]\n"
+            "PLWP_LAGM = 1\n"
+            "plwp_xsdb = ON\n"
+            "plwp_skip = off\n"
+        );
+        st.ParseMainIniStream(ini);
+        CHECK(st.SettingsData.UnlimitedMaxLoadedCount);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistAliases.count("xsdb") == 1);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistAliases.count("sod") == 1);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistAliases.count("lacm") == 1);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistAliases.size() == 3);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistAliases.count("disabled_tok") == 0);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistAliases.count("off_tok") == 0);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes.count("plwp_lagm") == 1);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes.count("plwp_xsdb") == 1);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes.count("plwp_skip") == 0);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes.size() == 2);
+
+        st.ResetConfig();
+        CHECK(!st.SettingsData.UnlimitedMaxLoadedCount);
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistAliases.empty());
+        CHECK(st.UnlimitedMaxLoadedCountBlacklistBlueprintPrefixes.empty());
+    }
+
+    // Matching: alias-only, prefix-only, both, prefix non-match, mixed-case BP names.
+    {
+        std::unordered_set<std::string> aliases{ "xsdb", "sod" };
+        std::unordered_set<std::string> prefixes{ "plwp_lagm", "plwp_xsdb" };
+
+        CHECK(cfg::IsUnlimitedMaxLoadedCountBlacklistedAlias("xsdb", aliases));
+        CHECK(cfg::IsUnlimitedMaxLoadedCountBlacklistedAlias("sod", aliases));
+        CHECK(!cfg::IsUnlimitedMaxLoadedCountBlacklistedAlias("lacm", aliases));
+        CHECK(!cfg::IsUnlimitedMaxLoadedCountBlacklistedAlias("", aliases));
+
+        CHECK(cfg::IsUnlimitedMaxLoadedCountBlacklistedPrefix("plwp_lagm_a0_C", prefixes));
+        CHECK(cfg::IsUnlimitedMaxLoadedCountBlacklistedPrefix("PLWP_XSDB_EX", prefixes));
+        CHECK(cfg::IsUnlimitedMaxLoadedCountBlacklistedPrefix("Plwp_Lagm_Custom", prefixes));
+        CHECK(!cfg::IsUnlimitedMaxLoadedCountBlacklistedPrefix("plwp_4aam_a0_C", prefixes));
+        CHECK(!cfg::IsUnlimitedMaxLoadedCountBlacklistedPrefix("plwp_lag", prefixes)); // not a prefix match of plwp_lagm
+
+        // both-hit: alias xsdb + prefix plwp_xsdb
+        CHECK(cfg::IsUnlimitedMaxLoadedCountBlacklistedAlias("xsdb", aliases));
+        CHECK(cfg::IsUnlimitedMaxLoadedCountBlacklistedPrefix("plwp_xsdb_a0", prefixes));
+    }
+
+    // AliasFromClassShortName: ManualAliases → plwp_ PWDT prefix → CDO wid.
+    {
+        cfg::PwdtIndex pwdt;
+        pwdt.Add(14, "lacm");
+        pwdt.Add(28, "xsdb");
+        pwdt.Add(24, "sod");
+        std::unordered_map<std::string, std::string> aliases;
+        aliases["plwp_eml_custom"] = "osl";
+
+        CHECK(cfg::AliasFromClassShortName("plwp_eml_custom_C", aliases, pwdt) == "osl");
+        CHECK(cfg::AliasFromClassShortName("plwp_xsdb_a0_C", aliases, pwdt) == "xsdb");
+        CHECK(cfg::AliasFromClassShortName("bp_mystery_C", aliases, pwdt, 24) == "sod");
+        CHECK(cfg::AliasFromClassShortName("bp_mystery_C", aliases, pwdt, -1).empty());
+    }
+
+    // INT_MAX write + restore + blacklist skip (scoped guard pattern, no game).
+    {
+        struct FakeCdo { ac7::i32 MaxLoadedCount; };
+        FakeCdo cdo{ 4 };
+        const ac7::i32 prior = cdo.MaxLoadedCount;
+
+        struct Guard {
+            FakeCdo* t;
+            ac7::i32 saved;
+            bool armed;
+            Guard() : t(nullptr), saved(0), armed(false) {}
+            void Arm(FakeCdo* c) {
+                t = c; saved = c->MaxLoadedCount; c->MaxLoadedCount = INT_MAX; armed = true;
+            }
+            ~Guard() { if (armed && t) { t->MaxLoadedCount = saved; } }
+        };
+
+        // Eligible path: original sees INT_MAX, then restored.
+        {
+            Guard g;
+            g.Arm(&cdo);
+            CHECK(cdo.MaxLoadedCount == INT_MAX);
+            CHECK(prior == 4);
+        }
+        CHECK(cdo.MaxLoadedCount == 4);
+
+        // Blacklist skip: never write.
+        const bool blacklisted = cfg::IsUnlimitedMaxLoadedCountBlacklistedAlias(
+            "xsdb", std::unordered_set<std::string>{ "xsdb" });
+        CHECK(blacklisted);
+        {
+            Guard g;
+            if (!blacklisted) {
+                g.Arm(&cdo);
+            }
+            CHECK(cdo.MaxLoadedCount == 4);
+        }
+        CHECK(cdo.MaxLoadedCount == 4);
+    }
+
+    // Offset contract (volatile keeps MSVC from C4127 under /WX).
+    volatile std::size_t maxLoadedOff = ac7::kWeaponBase_MaxLoadedCount;
+    volatile std::size_t engineVp = ac7::kEngine_GameViewport;
+    volatile std::size_t vpGetWorld = ac7::kViewport_VtblGetWorld;
+    volatile std::size_t worldNet = ac7::kWorld_NetDriver;
+    volatile ac7::u32 engineRva = ac7::rva::g_Engine;
+    volatile std::size_t structOff = offsetof(ac7::AWeaponBase, MaxLoadedCount);
+    CHECK(maxLoadedOff == 0x44C);
+    CHECK(engineVp == 0x0720);
+    CHECK(vpGetWorld == 0x0138);
+    CHECK(worldNet == 0x0038);
+    CHECK(engineRva == 0x03CBBC28u);
+    CHECK(structOff == 0x44C);
+}
+
 void TestImagePrologues(const char* imagePath) {
     std::ifstream f(imagePath, std::ios::binary);
     if (!f.is_open()) {
@@ -717,6 +858,7 @@ int main(int argc, char** argv) {
     TestTrampolines();
     TestLoadoutSyncAndCache();
     TestWeaponIdentityAndToasts();
+    TestUnlimitedMaxLoadedCount();
     if (argc > 1) {
         TestImagePrologues(argv[1]);
     }
